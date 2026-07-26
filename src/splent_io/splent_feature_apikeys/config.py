@@ -1,0 +1,28 @@
+"""
+apikeys feature configuration.
+
+Injects environment variables into Flask app.config.
+Every value has a working default, so the feature needs no .env entry to run.
+
+To regenerate from source code: splent feature:inject-config splent_feature_apikeys
+"""
+
+import os
+
+
+def inject_config(app):
+    app.config.update(
+        {
+            # Life given to a token when the caller does not ask for one.
+            "APIKEYS_DEFAULT_TTL_DAYS": int(
+                os.getenv("APIKEYS_DEFAULT_TTL_DAYS", "90")
+            ),
+            # Failed credential attempts allowed per caller and window.
+            "APIKEYS_MAX_LOGIN_ATTEMPTS": int(
+                os.getenv("APIKEYS_MAX_LOGIN_ATTEMPTS", "5")
+            ),
+            "APIKEYS_LOGIN_WINDOW_SECONDS": int(
+                os.getenv("APIKEYS_LOGIN_WINDOW_SECONDS", "300")
+            ),
+        }
+    )

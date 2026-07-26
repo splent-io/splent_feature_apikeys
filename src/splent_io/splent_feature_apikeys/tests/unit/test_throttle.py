@@ -1,0 +1,65 @@
+"""
+Unit tests for the failed credential throttle.
+
+Time is passed in explicitly so the sliding window can be exercised without
+any waiting.
+"""
+
+from splent_io.splent_feature_apikeys.throttle import CredentialThrottle
+
+KEY = "10.0.0.1|developer@example.com"
+
+
+def spent(throttle, key, times, now):
+    for _ in range(times):
+        throttle.record_failure(key, now=now)
+
+
+def test_a_caller_with_no_history_is_allowed():
+    assert CredentialThrottle(3, 60).retry_after(KEY, now=100.0) == 0
+
+
+def test_failures_below_the_budget_do_not_block():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 2, now=100.0)
+    assert throttle.retry_after(KEY, now=100.0) == 0
+
+
+def test_spending_the_budget_blocks_the_caller():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    assert throttle.retry_after(KEY, now=100.0) > 0
+
+
+def test_the_block_names_how_long_to_wait():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    # The oldest failure leaves the window at t=160.
+    assert throttle.retry_after(KEY, now=130.0) <= 31
+    assert throttle.retry_after(KEY, now=130.0) >= 30
+
+
+def test_the_window_slides_and_frees_the_caller():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    assert throttle.retry_after(KEY, now=161.0) == 0
+
+
+def test_a_success_clears_the_history():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    throttle.clear(KEY)
+    assert throttle.retry_after(KEY, now=100.0) == 0
+
+
+def test_callers_are_counted_apart():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    assert throttle.retry_after("10.0.0.2|other@example.com", now=100.0) == 0
+
+
+def test_reset_forgets_every_caller():
+    throttle = CredentialThrottle(3, 60)
+    spent(throttle, KEY, 3, now=100.0)
+    throttle.reset()
+    assert throttle.retry_after(KEY, now=100.0) == 0

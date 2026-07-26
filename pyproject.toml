@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=80.3.1", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "splent_feature_apikeys"
+version = "0.0.1"
+readme = "README.md"
+requires-python = ">=3.13"
+
+dependencies = [
+
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+exclude = ["*.tests", "*.tests.*"]
+
+[tool.splent]
+cli_version = "1.14.0"
+
+# ── Feature Contract (auto-generated) ────────────────────────────────────────
+# Do not edit manually — re-run `splent feature:contract --write` to refresh.
+# Preserved across refreshes: description, category, tags, env, and
+# requires.features_manual (dependencies invisible to static analysis).
+[tool.splent.contract]
+description = "Developer API tokens: mint, verify, revoke, and a Bearer decorator for the product's own API"
+archetype = "full"
+category = "security"
+tags = ["api", "tokens", "authentication", "developer"]
+
+[tool.splent.contract.provides]
+routes     = ["/api/v1/auth/tokens", "/api/v1/auth/tokens/current", "/api/v1/auth/whoami", "/developer/tokens", "/developer/tokens/<int:token_id>/revoke", "/developer/tokens/new"]
+blueprints = []
+models     = ["ApiToken"]
+commands   = []
+hooks      = ["layout.authenticated_sidebar"]
+services   = ["ApiTokenService"]
+signals    = []
+translations = []
+docker     = []
+
+[tool.splent.contract.requires]
+features = ["auth"]
+env_vars = ["APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_LOGIN_ATTEMPTS"]
+signals  = []
+
+[tool.splent.contract.extensible]
+services  = ["ApiTokenService"]
+templates = ["apikeys/created.html", "apikeys/index.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
+models    = ["ApiToken"]
+hooks     = ["layout.authenticated_sidebar"]
+routes    = false

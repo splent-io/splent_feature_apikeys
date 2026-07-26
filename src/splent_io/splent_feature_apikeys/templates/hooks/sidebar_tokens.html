@@ -1,0 +1,5 @@
+<li class="sidebar-item {{ 'active' if request.endpoint and request.endpoint.startswith('apikeys.') else '' }}">
+    <a class="sidebar-link" href="{{ url_for('apikeys.index') }}">
+        <i class="align-middle" data-feather="key"></i> <span class="align-middle">{{ _('API tokens') }}</span>
+    </a>
+</li>
