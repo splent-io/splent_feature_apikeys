@@ -4,6 +4,15 @@ Mirrors UVLHub's ``require_api_key`` so the two codebases read alike. The only
 deliberate differences are the header (``Authorization: Bearer <token>`` rather
 than ``X-API-Key``) and the fact that a scope of None accepts any usable token,
 which is what identity endpoints such as whoami need.
+
+EVERY refusal carries a ``code`` as well as a message, and the code is what the
+splent CLI reads. The message exists for a person and goes through gettext, so
+it changes with the caller's Accept-Language; deciding "was this token revoked"
+by looking for the English word "revoked" in it worked exactly until the first
+translation landed. The codes below are the contract, they are never
+translated, and they are the same strings the CLI's own alias table already
+knew: a client told ``token_revoked`` deletes the dead credential instead of
+advising the developer to ask for a scope they already have.
 """
 
 from functools import wraps
@@ -15,6 +24,21 @@ from splent_framework.services.service_locator import service_proxy
 
 api_token_service = service_proxy("ApiTokenService")
 
+# ── The refusal contract ──────────────────────────────────────────────
+# Never translated, never reworded. A client switches on these.
+
+CODE_MISSING_TOKEN = "unauthenticated"
+CODE_INVALID_TOKEN = "invalid_token"
+CODE_TOKEN_REVOKED = "token_revoked"
+CODE_TOKEN_EXPIRED = "token_expired"
+CODE_ACCOUNT_INACTIVE = "account_inactive"
+CODE_INSUFFICIENT_SCOPE = "insufficient_scope"
+
+
+def error_payload(code: str, message: str) -> dict:
+    """The one shape every refusal in this feature answers with."""
+    return {"error": message, "code": code}
+
 
 def bearer_token() -> str | None:
     """The token carried by the Authorization header, or None."""
@@ -25,18 +49,18 @@ def bearer_token() -> str | None:
     return value.strip() or None
 
 
-def _refusal(token: str) -> str:
-    """Why a token that failed verification failed.
+def _refusal(token: str) -> tuple[str, str]:
+    """Why a token that failed verification failed, as (code, message).
 
     The caller is holding the token, so naming the reason leaks nothing and
     saves them guessing whether to revoke, renew or re authenticate.
     """
     known = api_token_service.find(token)
     if known is None:
-        return _("Invalid API token")
+        return CODE_INVALID_TOKEN, _("Invalid API token")
     if known.is_revoked:
-        return _("This API token has been revoked")
-    return _("This API token has expired")
+        return CODE_TOKEN_REVOKED, _("This API token has been revoked")
+    return CODE_TOKEN_EXPIRED, _("This API token has expired")
 
 
 def resolve_token(required_scope=None):
@@ -49,28 +73,40 @@ def resolve_token(required_scope=None):
     """
     token = bearer_token()
     if not token:
-        return None, (jsonify({"error": _("Missing API token")}), 401)
+        return None, (
+            jsonify(error_payload(CODE_MISSING_TOKEN, _("Missing API token"))),
+            401,
+        )
 
     api_token = api_token_service.verify(token)
     if api_token is None:
-        return None, (jsonify({"error": _refusal(token)}), 403)
+        code, message = _refusal(token)
+        return None, (jsonify(error_payload(code, message)), 403)
 
     owner = api_token.user
     if owner is None or not owner.active:
         return None, (
             jsonify(
-                {
-                    "error": _(
+                error_payload(
+                    CODE_ACCOUNT_INACTIVE,
+                    _(
                         "This account is not active yet. "
                         "An administrator has to activate it."
-                    )
-                }
+                    ),
+                )
             ),
             403,
         )
 
     if required_scope is not None and not api_token.has_scope(required_scope):
-        return None, (jsonify({"error": _("Scope not allowed for this token")}), 403)
+        return None, (
+            jsonify(
+                error_payload(
+                    CODE_INSUFFICIENT_SCOPE, _("Scope not allowed for this token")
+                )
+            ),
+            403,
+        )
 
     api_token_service.touch(api_token)
     g.api_token = api_token

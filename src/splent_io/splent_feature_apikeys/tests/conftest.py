@@ -3,7 +3,10 @@ from splent_framework.fixtures.fixtures import *  # noqa: F401,F403
 import pytest
 
 from splent_io.splent_feature_apikeys.services import ApiTokenService
-from splent_io.splent_feature_apikeys.throttle import credential_throttle
+from splent_io.splent_feature_apikeys.throttle import (
+    account_throttle,
+    credential_throttle,
+)
 from splent_io.splent_feature_auth.models import User
 from splent_framework.db import db
 
@@ -14,10 +17,12 @@ PENDING_EMAIL = "pending@example.com"
 
 @pytest.fixture(autouse=True)
 def clean_throttle():
-    """The throttle lives in the process, so it outlives a database reset."""
+    """Both throttles live in the process, so they outlive a database reset."""
     credential_throttle.reset()
+    account_throttle.reset()
     yield
     credential_throttle.reset()
+    account_throttle.reset()
 
 
 def _create_user(app, email, password, active):

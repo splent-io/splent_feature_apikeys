@@ -19,18 +19,60 @@ from flask_babel import gettext as _
 from flask_login import current_user, login_required
 
 from splent_io.splent_feature_apikeys import apikeys_bp
-from splent_io.splent_feature_apikeys.decorators import require_token
+from splent_io.splent_feature_apikeys.decorators import (
+    CODE_ACCOUNT_INACTIVE,
+    error_payload,
+    require_token,
+)
 from splent_io.splent_feature_apikeys.forms import ApiTokenForm, RevokeTokenForm
 from splent_io.splent_feature_apikeys.models import as_utc
 from splent_io.splent_feature_apikeys.services import ACCOUNT_INACTIVE
-from splent_io.splent_feature_apikeys.throttle import credential_throttle
+from splent_io.splent_feature_apikeys.throttle import (
+    account_throttle,
+    bucket_key,
+    credential_throttle,
+)
 from splent_framework.services.service_locator import service_proxy
 
 api_token_service = service_proxy("ApiTokenService")
 
+# Codes the token endpoint answers with. Never translated: the CLI switches on
+# these, and the prose beside them is negotiated by Accept-Language.
+CODE_INVALID_REQUEST = "invalid_request"
+CODE_INVALID_CREDENTIALS = "invalid_credentials"
+CODE_RATE_LIMITED = "rate_limited"
+CODE_BODY_TOO_LARGE = "body_too_large"
+
+#: Longest request body the token endpoint will look at. It carries an e-mail,
+#: a password, a label and a number, so this is generous by two orders of
+#: magnitude. Checked against the Content-Length header BEFORE the body is
+#: parsed, because a cap applied afterwards has already let the caller choose
+#: how much this process allocates.
+MAX_BODY_BYTES = 8 * 1024
+
+#: Longest address the endpoint will even look up. RFC 5321 caps a path at 256
+#: octets; anything past that is not an address somebody is failing to log in
+#: with.
+MAX_EMAIL_LENGTH = 254
+
 
 def _default_ttl_days() -> int:
     return current_app.config.get("APIKEYS_DEFAULT_TTL_DAYS", 90)
+
+
+def _max_body_bytes() -> int:
+    return int(current_app.config.get("APIKEYS_MAX_BODY_BYTES", MAX_BODY_BYTES))
+
+
+def _client_address() -> str:
+    """The address the throttle counts against.
+
+    ``request.remote_addr`` is the peer, which is the proxy itself unless the
+    application is told how many proxies it sits behind. That is a framework
+    level decision (``SPLENT_TRUSTED_PROXIES`` installs Werkzeug's ProxyFix),
+    made once for the whole app, and this reads whatever it produced.
+    """
+    return request.remote_addr or "unknown"
 
 
 def _iso(value):
@@ -81,48 +123,112 @@ def _requested_ttl_days(payload):
 # =====================================================================
 
 
+def _too_many(retry_after: int):
+    response = jsonify(
+        error_payload(
+            CODE_RATE_LIMITED,
+            _("Too many failed attempts. Wait a few minutes and try again."),
+        )
+    )
+    response.headers["Retry-After"] = str(retry_after)
+    return response, 429
+
+
 @apikeys_bp.route("/api/v1/auth/tokens", methods=["POST"])
 def api_create_token():
     """Exchange an email and password for a token, shown once.
 
     The only endpoint in the product that reads a password, and therefore the
     only one that throttles.
+
+    Two buckets, consulted at two different moments, and the order is the whole
+    design.
+
+    The ADDRESS bucket is checked first, before any password is verified,
+    because verifying one is the expensive work worth refusing. It counts
+    against the caller's own source address, which is a budget an attacker
+    spends on themselves.
+
+    The ACCOUNT bucket is checked only AFTER the credentials have been read,
+    and only on the path where they were wrong. Consulting it first would turn
+    it into a lockout: five wrong passwords from a stranger would deny the real
+    developer a token for as long as the stranger kept typing, and behind a
+    reverse proxy that stranger and that developer share one address anyway.
+    Checked here, a correct password always wins, and the bucket still refuses
+    the guesser.
     """
+    # Read before the body is parsed. request.get_json() would allocate
+    # whatever the caller sent first and let this decide about it afterwards.
+    content_length = request.content_length
+    if content_length is not None and content_length > _max_body_bytes():
+        return jsonify(
+            error_payload(
+                CODE_BODY_TOO_LARGE,
+                _("The request body is larger than the {limit} KB limit.").format(
+                    limit=_max_body_bytes() // 1024
+                ),
+            )
+        ), 413
+
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return jsonify({"error": _("The request body must be a JSON object")}), 400
+        return jsonify(
+            error_payload(
+                CODE_INVALID_REQUEST, _("The request body must be a JSON object")
+            )
+        ), 400
 
     email = str(payload.get("email") or "").strip()
     password = payload.get("password")
     password = password if isinstance(password, str) else ""
 
-    # One bucket per caller and account. Failures decay out of the window.
-    throttle_key = f"{request.remote_addr or 'unknown'}|{email.lower()}"
-    retry_after = credential_throttle.retry_after(throttle_key)
+    if len(email) > MAX_EMAIL_LENGTH:
+        # Refused on its length alone, before it is looked up or counted. An
+        # address this long is not a login attempt, and letting it reach the
+        # throttle is what let a caller choose how much memory a bucket key
+        # took.
+        return jsonify(
+            error_payload(
+                CODE_INVALID_REQUEST,
+                _("The e-mail address is longer than {limit} characters.").format(
+                    limit=MAX_EMAIL_LENGTH
+                ),
+            )
+        ), 400
+
+    # Fixed length digests, never the caller's own text.
+    address_key = bucket_key("address", _client_address(), email.lower())
+    account_key = bucket_key("account", email.lower())
+
+    retry_after = credential_throttle.retry_after(address_key)
     if retry_after:
-        response = jsonify(
-            {"error": _("Too many failed attempts. Wait a few minutes and try again.")}
-        )
-        response.headers["Retry-After"] = str(retry_after)
-        return response, 429
+        return _too_many(retry_after)
 
     user, reason = api_token_service.authenticate(email, password)
     if user is None:
         if reason == ACCOUNT_INACTIVE:
             # The password was right, so this is not a guessing attempt and it
-            # does not spend the caller's budget.
+            # does not spend either budget.
             return jsonify(
-                {
-                    "error": _(
+                error_payload(
+                    CODE_ACCOUNT_INACTIVE,
+                    _(
                         "This account is not active yet. "
                         "An administrator has to activate it."
-                    )
-                }
+                    ),
+                )
             ), 403
-        credential_throttle.record_failure(throttle_key)
-        return jsonify({"error": _("Invalid email or password")}), 401
+        credential_throttle.record_failure(address_key)
+        account_throttle.record_failure(account_key)
+        account_retry = account_throttle.retry_after(account_key)
+        if account_retry:
+            return _too_many(account_retry)
+        return jsonify(
+            error_payload(CODE_INVALID_CREDENTIALS, _("Invalid email or password"))
+        ), 401
 
-    credential_throttle.clear(throttle_key)
+    credential_throttle.clear(address_key)
+    account_throttle.clear(account_key)
 
     # Everything the caller can get wrong raises ValueError with a message
     # written to be read by the developer who sent the request.
@@ -134,7 +240,7 @@ def api_create_token():
             _requested_ttl_days(payload),
         )
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+        return jsonify(error_payload(CODE_INVALID_REQUEST, str(exc))), 400
 
     body = _token_payload(api_token)
     body["token"] = plaintext

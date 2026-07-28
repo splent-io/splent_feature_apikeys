@@ -390,3 +390,192 @@ def test_a_developer_cannot_revoke_someone_else_s_token(
 
     with test_client.application.app_context():
         assert ApiTokenService().verify(plaintext) is not None
+
+
+# ── Every refusal carries a machine readable code ────────────────────
+#
+# The prose beside them goes through gettext and is negotiated by
+# Accept-Language, so a client that decides "was this token revoked" by looking
+# for the English word "revoked" is a client that breaks on the first
+# translation. These codes are the contract.
+
+
+def test_a_revoked_token_is_refused_with_a_code_that_says_so(
+    test_client, developer_token
+):
+    test_client.delete(CURRENT_TOKEN_URL, headers=auth_header(developer_token))
+
+    response = test_client.get(WHOAMI_URL, headers=auth_header(developer_token))
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "token_revoked"
+
+
+def test_an_expired_token_is_refused_with_a_code_that_says_so(
+    test_client, developer, developer_token
+):
+    from datetime import timedelta
+
+    from splent_io.splent_feature_apikeys.models import utcnow
+
+    with test_client.application.app_context():
+        row = db.session.query(ApiToken).one()
+        row.expires_at = (utcnow() - timedelta(days=1)).replace(tzinfo=None)
+        db.session.commit()
+
+    response = test_client.get(WHOAMI_URL, headers=auth_header(developer_token))
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "token_expired"
+
+
+def test_a_token_nobody_ever_issued_is_refused_with_a_code(test_client):
+    response = test_client.get(WHOAMI_URL, headers=auth_header("splent_nope"))
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "invalid_token"
+
+
+def test_a_missing_token_is_refused_with_a_code(test_client):
+    response = test_client.get(WHOAMI_URL)
+
+    assert response.status_code == 401
+    assert response.get_json()["code"] == "unauthenticated"
+
+
+def test_a_scope_refusal_is_told_apart_from_a_dead_token(test_client, developer):
+    """The distinction the whole contract turns on.
+
+    A dead credential has to be dropped by the client; a missing scope must
+    not be, because that token is otherwise perfectly good.
+    """
+    with test_client.application.app_context():
+        _row, read_only = ApiTokenService().mint(developer, "read only", ["read_spl"], 30)
+
+    response = test_client.post(
+        "/api/v1/spls/demo_spl/releases", headers=auth_header(read_only)
+    )
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "insufficient_scope"
+
+
+def test_an_inactive_account_is_named_by_code_not_by_english(
+    test_client, pending_developer, password
+):
+    response = test_client.post(
+        TOKENS_URL, json={"email": pending_developer.email, "password": password}
+    )
+
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "account_inactive"
+
+
+def test_wrong_credentials_are_named_by_code(test_client, developer):
+    response = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": "not it"}
+    )
+
+    assert response.status_code == 401
+    assert response.get_json()["code"] == "invalid_credentials"
+
+
+# ── What an unauthenticated caller can make this process allocate ────
+
+
+def test_an_oversized_body_is_refused_on_its_length_alone(test_client):
+    """Refused from the Content-Length header, before the body is parsed.
+
+    Nothing in the framework or the product sets MAX_CONTENT_LENGTH, so without
+    this the endpoint read whatever arrived and decided about it afterwards,
+    which is the caller choosing how much this process allocates.
+    """
+    response = test_client.post(
+        TOKENS_URL,
+        data=b'{"email": "' + b"x" * 20_000 + b'@x", "password": "x"}',
+        content_type="application/json",
+    )
+
+    assert response.status_code == 413
+    assert response.get_json()["code"] == "body_too_large"
+
+
+def test_an_absurdly_long_address_is_refused_before_it_is_counted(test_client):
+    response = test_client.post(
+        TOKENS_URL, json={"email": "b" * 300 + "@x", "password": "x"}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "invalid_request"
+
+
+def test_a_flood_of_distinct_addresses_does_not_grow_the_throttle_without_bound(
+    test_client,
+):
+    from splent_io.splent_feature_apikeys.throttle import credential_throttle
+
+    test_client.application.config["APIKEYS_THROTTLE_MAX_KEYS"] = 20
+    credential_throttle.max_keys = 20
+    try:
+        for index in range(200):
+            test_client.post(
+                TOKENS_URL, json={"email": f"{index}@example.com", "password": "x"}
+            )
+        assert credential_throttle.size() <= 20
+    finally:
+        credential_throttle.max_keys = 10_000
+        test_client.application.config["APIKEYS_THROTTLE_MAX_KEYS"] = 10_000
+
+
+# ── The throttle must never become a lockout ─────────────────────────
+
+
+def test_the_right_password_still_wins_after_an_account_wide_flood(
+    test_client, developer, password
+):
+    """The production case the address bucket could not answer.
+
+    remote_addr is the proxy for every caller unless the app is told how many
+    proxies it sits behind, so a per address bucket collapses into one global
+    per account bucket that any stranger can hold. An attacker who knew an
+    address could keep that developer from ever getting a token again.
+
+    The account bucket is consulted only after the credentials have been read,
+    and only when they were wrong, so somebody who types their own password
+    correctly is let in however much noise there has been.
+    """
+    for index in range(30):
+        test_client.post(
+            TOKENS_URL,
+            json={"email": developer.email, "password": f"guess {index}"},
+            environ_overrides={"REMOTE_ADDR": f"10.0.0.{index}"},
+        )
+
+    allowed = test_client.post(
+        TOKENS_URL,
+        json={"email": developer.email, "password": password},
+        environ_overrides={"REMOTE_ADDR": "10.9.9.9"},
+    )
+
+    assert allowed.status_code == 201
+
+
+def test_guessing_from_a_pool_of_addresses_is_still_stopped(
+    test_client, developer
+):
+    """Rotating the source address used to restore unlimited guessing.
+
+    Five attempts per address and no account level ceiling at all meant a /64
+    of IPv6, or any proxy pool, was as good as no throttle.
+    """
+    statuses = [
+        test_client.post(
+            TOKENS_URL,
+            json={"email": developer.email, "password": f"guess {index}"},
+            environ_overrides={"REMOTE_ADDR": f"10.0.0.{index}"},
+        ).status_code
+        for index in range(25)
+    ]
+
+    assert 429 in statuses
+    assert statuses[-1] == 429

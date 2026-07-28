@@ -24,5 +24,23 @@ def inject_config(app):
             "APIKEYS_LOGIN_WINDOW_SECONDS": int(
                 os.getenv("APIKEYS_LOGIN_WINDOW_SECONDS", "300")
             ),
+            # Failed attempts allowed against ONE account from every address
+            # put together, for the distributed case a per address budget
+            # cannot see. Higher than the per address one on purpose, so the
+            # single attacker is caught by their own budget first.
+            "APIKEYS_MAX_ACCOUNT_ATTEMPTS": int(
+                os.getenv("APIKEYS_MAX_ACCOUNT_ATTEMPTS", "20")
+            ),
+            # Hard ceiling on how many throttle buckets one worker holds. The
+            # store is the only thing an unauthenticated caller can make this
+            # process allocate, so it is bounded rather than trusted.
+            "APIKEYS_THROTTLE_MAX_KEYS": int(
+                os.getenv("APIKEYS_THROTTLE_MAX_KEYS", "10000")
+            ),
+            # Largest body POST /api/v1/auth/tokens will read, in bytes. It
+            # carries an e-mail, a password and a label.
+            "APIKEYS_MAX_BODY_BYTES": int(
+                os.getenv("APIKEYS_MAX_BODY_BYTES", "8192")
+            ),
         }
     )
