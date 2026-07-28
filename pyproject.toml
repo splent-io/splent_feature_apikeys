@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_apikeys"
-version = "0.0.1"
+version = "0.1.0"
 readme = "README.md"
 requires-python = ">=3.13"
 
@@ -46,7 +46,7 @@ docker     = []
 
 [tool.splent.contract.requires]
 features = ["auth"]
-env_vars = ["APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_LOGIN_ATTEMPTS"]
+env_vars = ["APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_THROTTLE_MAX_KEYS"]
 signals  = []
 
 [tool.splent.contract.extensible]
