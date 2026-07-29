@@ -450,7 +450,9 @@ def test_a_scope_refusal_is_told_apart_from_a_dead_token(test_client, developer)
     not be, because that token is otherwise perfectly good.
     """
     with test_client.application.app_context():
-        _row, read_only = ApiTokenService().mint(developer, "read only", ["read_spl"], 30)
+        _row, read_only = ApiTokenService().mint(
+            developer, "read only", ["read_spl"], 30
+        )
 
     response = test_client.post(
         "/api/v1/spls/demo_spl/releases", headers=auth_header(read_only)
@@ -560,9 +562,7 @@ def test_the_right_password_still_wins_after_an_account_wide_flood(
     assert allowed.status_code == 201
 
 
-def test_guessing_from_a_pool_of_addresses_is_still_stopped(
-    test_client, developer
-):
+def test_guessing_from_a_pool_of_addresses_is_still_stopped(test_client, developer):
     """Rotating the source address used to restore unlimited guessing.
 
     Five attempts per address and no account level ceiling at all meant a /64

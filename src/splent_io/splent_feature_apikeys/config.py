@@ -39,8 +39,6 @@ def inject_config(app):
             ),
             # Largest body POST /api/v1/auth/tokens will read, in bytes. It
             # carries an e-mail, a password and a label.
-            "APIKEYS_MAX_BODY_BYTES": int(
-                os.getenv("APIKEYS_MAX_BODY_BYTES", "8192")
-            ),
+            "APIKEYS_MAX_BODY_BYTES": int(os.getenv("APIKEYS_MAX_BODY_BYTES", "8192")),
         }
     )
