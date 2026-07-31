@@ -180,9 +180,7 @@ msgstr "Revocar"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:93
 msgid "You have no tokens yet. Create one to use the splent command line."
-msgstr ""
-"Todavía no tienes ningún token. Crea uno para usar la línea de comandos "
-"de splent."
+msgstr "Todavía no tienes ningún token. Crea uno para usar la línea de comandos de splent."
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:3
 msgid "New API token"
