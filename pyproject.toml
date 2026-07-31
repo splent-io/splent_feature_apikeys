@@ -55,3 +55,21 @@ templates = ["apikeys/created.html", "apikeys/index.html", "apikeys/new.html", "
 models    = ["ApiToken"]
 hooks     = ["layout.authenticated_sidebar"]
 routes    = false
+
+# ── Configuration ─────────────────────────────────────────────────────────
+# What this feature reads from the environment, and what it falls back to.
+[tool.splent.config]
+# How long a key issued without an explicit expiry is good for.
+APIKEYS_DEFAULT_TTL_DAYS = 90
+# Rate limiting on the exchange endpoint, which takes a password. The window
+# is per address, the account limit per account, so one address hammering
+# many accounts and many addresses hammering one are both bounded.
+APIKEYS_MAX_LOGIN_ATTEMPTS = 5
+APIKEYS_LOGIN_WINDOW_SECONDS = 300
+APIKEYS_MAX_ACCOUNT_ATTEMPTS = 20
+# The throttle keeps its counters in memory. This caps how many it holds, so
+# a flood of distinct addresses cannot grow it without bound.
+APIKEYS_THROTTLE_MAX_KEYS = 10000
+# Largest body accepted on the token endpoints. They take a short JSON
+# object, and anything larger is not a client that means well.
+APIKEYS_MAX_BODY_BYTES = 8192
