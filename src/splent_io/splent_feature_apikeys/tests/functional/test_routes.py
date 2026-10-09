@@ -116,6 +116,27 @@ def test_a_body_that_is_not_json_at_all_is_refused(test_client, developer):
     assert response.status_code == 400
 
 
+def test_the_new_token_is_never_cached(test_client, developer, password):
+    """RFC 6749 section 5.1: a response that carries a token is no-store, so
+    no cache between the CLI and the marketplace keeps it."""
+    response = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": password}
+    )
+    assert response.status_code == 201
+    assert "no-store" in response.headers["Cache-Control"]
+    assert response.headers["Pragma"] == "no-cache"
+
+
+def test_the_token_list_heading_is_one_translatable_phrase():
+    from pathlib import Path
+
+    page = (
+        Path(__file__).resolve().parents[2] / "templates" / "apikeys" / "index.html"
+    ).read_text()
+    assert "_('API tokens')" in page
+    assert "_('tokens')" not in page
+
+
 def test_a_wrong_password_earns_no_token(test_client, developer):
     response = test_client.post(
         TOKENS_URL, json={"email": developer.email, "password": "not it"}

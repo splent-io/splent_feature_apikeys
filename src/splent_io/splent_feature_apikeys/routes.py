@@ -253,7 +253,12 @@ def api_create_token():
 
     body = _token_payload(api_token)
     body["token"] = plaintext
-    return jsonify(body), 201
+    # RFC 6749 section 5.1: nothing between the CLI and the marketplace may
+    # keep a response that carries a token.
+    response = jsonify(body)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return response, 201
 
 
 @apikeys_bp.route("/api/v1/auth/whoami", methods=["GET"])

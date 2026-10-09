@@ -6,12 +6,12 @@
 
     <div class="d-flex justify-content-between align-items-start mb-3">
         <div>
-            <h1 class="h2 mb-1"><b>{{ _('API') }}</b> {{ _('tokens') }}</h1>
+            <h1 class="h2 mb-1"><b>{{ _('API tokens') }}</b></h1>
             <p class="text-muted mb-0">
                 {{ _('Tokens let the splent command line act on your behalf. The token itself is shown once, when you create it, and is never stored here.') }}
             </p>
         </div>
-        <a class="btn btn-primary" href="{{ url_for('apikeys.new') }}">{{ _('New token') }}</a>
+        <a class="btn btn-primary text-nowrap" href="{{ url_for('apikeys.new') }}">{{ _('New token') }}</a>
     </div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
