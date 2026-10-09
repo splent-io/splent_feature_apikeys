@@ -6,6 +6,7 @@ from splent_io.splent_feature_apikeys.services import ApiTokenService
 from splent_io.splent_feature_apikeys.throttle import (
     account_throttle,
     credential_throttle,
+    source_throttle,
 )
 from splent_io.splent_feature_auth.models import User
 from splent_framework.db import db
@@ -17,12 +18,16 @@ PENDING_EMAIL = "pending@example.com"
 
 @pytest.fixture(autouse=True)
 def clean_throttle():
-    """Both throttles live in the process, so they outlive a database reset."""
+    """What the throttles count in the process (their fallback while auth's
+    table is missing) outlives a database reset. The rows in the shared table
+    go with the database."""
     credential_throttle.reset()
     account_throttle.reset()
+    source_throttle.reset()
     yield
     credential_throttle.reset()
     account_throttle.reset()
+    source_throttle.reset()
 
 
 def _create_user(app, email, password, active):

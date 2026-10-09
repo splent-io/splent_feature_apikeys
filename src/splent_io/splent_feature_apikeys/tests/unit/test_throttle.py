@@ -127,3 +127,78 @@ def test_sweeping_keeps_a_bucket_that_is_still_inside_the_window():
     throttle.record_failure(bucket_key("10.0.0.2", "other@x"), now=130.0)
 
     assert throttle.size() == 2
+
+
+# ── One count for every worker ───────────────────────────────────────
+#
+# The counters used to live in each process, so seventeen gunicorn workers
+# gave a guesser seventeen budgets: forty failures met two refusals in the
+# production rehearsal. The token endpoint now counts in auth's shared store.
+
+
+class _App:
+    def __init__(self, **config):
+        self.config = config
+
+
+def test_the_token_endpoint_counts_in_the_shared_store():
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+    from splent_io.splent_feature_auth.throttle import SharedThrottle
+
+    assert isinstance(credential_throttle, SharedThrottle)
+    assert isinstance(account_throttle, SharedThrottle)
+
+
+def test_its_buckets_are_apart_from_the_login_form_s():
+    """The token endpoint keeps its own budget, so its buckets are its own."""
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+    from splent_io.splent_feature_auth.throttle import (
+        login_account_throttle,
+        login_address_throttle,
+    )
+
+    namespaces = {
+        credential_throttle.namespace,
+        account_throttle.namespace,
+        login_address_throttle.namespace,
+        login_account_throttle.namespace,
+    }
+    assert len(namespaces) == 4
+
+
+def test_it_keeps_its_own_settings():
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        configure_from_app,
+        credential_throttle,
+    )
+
+    saved = [
+        (t, t.max_attempts, t.window_seconds, t.max_keys)
+        for t in (credential_throttle, account_throttle)
+    ]
+    try:
+        configure_from_app(
+            _App(
+                APIKEYS_MAX_LOGIN_ATTEMPTS=7,
+                APIKEYS_MAX_ACCOUNT_ATTEMPTS=33,
+                APIKEYS_LOGIN_WINDOW_SECONDS=120,
+                APIKEYS_THROTTLE_MAX_KEYS=99,
+            )
+        )
+        assert credential_throttle.max_attempts == 7
+        assert account_throttle.max_attempts == 33
+        assert credential_throttle.window_seconds == 120
+        assert account_throttle.window_seconds == 120
+        assert credential_throttle.max_keys == 99
+    finally:
+        for throttle, attempts, window, keys in saved:
+            throttle.max_attempts = attempts
+            throttle.window_seconds = window
+            throttle.max_keys = keys

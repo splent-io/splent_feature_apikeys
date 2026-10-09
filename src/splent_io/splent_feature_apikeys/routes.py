@@ -28,9 +28,11 @@ from splent_io.splent_feature_apikeys.forms import ApiTokenForm, RevokeTokenForm
 from splent_io.splent_feature_apikeys.models import as_utc
 from splent_io.splent_feature_apikeys.services import ACCOUNT_INACTIVE
 from splent_io.splent_feature_apikeys.throttle import (
+    account_identity,
     account_throttle,
     bucket_key,
     credential_throttle,
+    source_throttle,
 )
 from splent_framework.services.service_locator import service_proxy
 
@@ -196,11 +198,17 @@ def api_create_token():
             )
         ), 400
 
-    # Fixed length digests, never the caller's own text.
-    address_key = bucket_key("address", _client_address(), email.lower())
-    account_key = bucket_key("account", email.lower())
+    # Fixed length digests, never the caller's own text. The account is the
+    # one the database resolves the address to, so a respelling its
+    # collation equates (an accent, full width) brings no fresh budget.
+    account = account_identity(email)
+    source_key = bucket_key("source", _client_address())
+    address_key = bucket_key("address", _client_address(), account)
+    account_key = bucket_key("account", account)
 
-    retry_after = credential_throttle.retry_after(address_key)
+    retry_after = source_throttle.retry_after(
+        source_key
+    ) or credential_throttle.retry_after(address_key)
     if retry_after:
         return _too_many(retry_after)
 
@@ -218,6 +226,7 @@ def api_create_token():
                     ),
                 )
             ), 403
+        source_throttle.record_failure(source_key)
         credential_throttle.record_failure(address_key)
         account_throttle.record_failure(account_key)
         account_retry = account_throttle.retry_after(account_key)

@@ -11,6 +11,14 @@ from splent_io.splent_feature_apikeys.services import (
 )
 
 
+#: What each scope lets a token do, as the form offers it. A scope with no
+#: entry here is shown by its name alone.
+SCOPE_LABELS = {
+    "read_spl": _l("Read product lines from the command line"),
+    "write_spl": _l("Publish product lines and their releases"),
+}
+
+
 class ApiTokenForm(FlaskForm):
     """The create-a-token form on /developer/tokens/new."""
 
@@ -21,7 +29,7 @@ class ApiTokenForm(FlaskForm):
     )
     scopes = SelectMultipleField(
         _l("Scopes"),
-        choices=[(scope, scope) for scope in AVAILABLE_SCOPES],
+        choices=[(scope, SCOPE_LABELS.get(scope, scope)) for scope in AVAILABLE_SCOPES],
         default=list(DEFAULT_SCOPES),
         option_widget=CheckboxInput(),
         widget=ListWidget(prefix_label=False),

@@ -36,7 +36,9 @@
                         <th>{{ _('Expires') }}</th>
                         <th>{{ _('Last used') }}</th>
                         <th>{{ _('State') }}</th>
-                        <th></th>
+                        {# Pinned to the right in the panel (admin's panel.css),
+                           so Revoke stays in view on a phone. #}
+                        <th class="sp-sticky-end"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -73,11 +75,15 @@
                                     <span class="badge bg-success">{{ _('Active') }}</span>
                                 {% endif %}
                             </td>
-                            <td class="text-end">
+                            <td class="text-end text-nowrap sp-sticky-end">
                                 {% if not token.is_revoked %}
+                                    {# The name is the developer's own text, so it reaches
+                                       the script as plain text turned into JSON, in a
+                                       single quoted attribute no quote in it can leave. #}
                                     <form method="post"
                                           action="{{ url_for('apikeys.revoke', token_id=token.id) }}"
-                                          class="d-inline">
+                                          class="d-inline"
+                                          onsubmit='return confirm({{ _("Revoke %(name)s? Anything that uses it stops working at once.", name=token.name) | striptags | tojson }})'>
                                         {{ revoke_form.hidden_tag() }}
                                         <button type="submit" class="btn btn-sm btn-outline-danger">{{ _('Revoke') }}</button>
                                     </form>

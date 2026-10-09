@@ -5,10 +5,14 @@ Full HTTP request and response cycles: the JSON API the splent command line
 talks to, and the pages a developer uses to look after their own tokens.
 """
 
+import pytest
+import sqlalchemy as sa
+
 from splent_io.splent_feature_apikeys.decorators import resolve_token
 from splent_io.splent_feature_apikeys.models import ApiToken
 from splent_io.splent_feature_apikeys.services import ApiTokenService
 from splent_framework.db import db
+from splent_io.splent_feature_auth.models import User
 
 TOKENS_URL = "/api/v1/auth/tokens"
 WHOAMI_URL = "/api/v1/auth/whoami"
@@ -179,6 +183,37 @@ def test_a_success_clears_the_failure_history(test_client, developer, password):
         )
 
 
+def _resolves(app, typed):
+    with app.app_context():
+        return User.query.filter_by(email=typed).first() is not None
+
+
+@pytest.mark.parametrize(
+    "variant", ("d\u00e9veloper@example.com", "\uff44eveloper@example.com")
+)
+def test_another_spelling_of_the_address_meets_the_same_budget(
+    test_client, developer, password, variant
+):
+    """MariaDB compares addresses ignoring accents and width, so a spelling
+    like "d\u00e9veloper@example.com" reaches the same account. It must not
+    bring a fresh budget with it."""
+    if not _resolves(test_client.application, variant):
+        pytest.skip("this database compares addresses exactly")
+    for _ in range(5):
+        test_client.post(TOKENS_URL, json={"email": developer.email, "password": "no"})
+
+    guess = test_client.post(TOKENS_URL, json={"email": variant, "password": "no"})
+    right = test_client.post(TOKENS_URL, json={"email": variant, "password": password})
+
+    for response in (guess, right):
+        assert response.status_code == 429
+        assert response.get_json()["code"] == "rate_limited"
+        assert "token" not in response.get_json()
+        assert int(response.headers["Retry-After"]) > 0
+    with test_client.application.app_context():
+        assert ApiToken.query.filter_by(user_id=developer.id).count() == 0
+
+
 def test_another_account_is_not_caught_by_the_throttle(
     test_client, developer, pending_developer
 ):
@@ -189,6 +224,74 @@ def test_another_account_is_not_caught_by_the_throttle(
         TOKENS_URL, json={"email": pending_developer.email, "password": "no"}
     )
     assert other.status_code == 401
+
+
+@pytest.fixture
+def small_source_budget():
+    """The budget of one address on its own, shrunk so a test reaches it."""
+    from splent_io.splent_feature_apikeys.throttle import source_throttle
+
+    saved = source_throttle.max_attempts
+    source_throttle.max_attempts = 5
+    yield 5
+    source_throttle.max_attempts = saved
+
+
+def test_one_address_spraying_many_accounts_is_refused(
+    test_client, developer, small_source_budget
+):
+    """One password tried against many accounts never reaches the per
+    account budgets, so the address on its own has a budget too."""
+    for index in range(small_source_budget):
+        response = test_client.post(
+            TOKENS_URL, json={"email": f"person{index}@example.com", "password": "x"}
+        )
+        assert response.status_code == 401
+
+    refused = test_client.post(
+        TOKENS_URL, json={"email": "person99@example.com", "password": "x"}
+    )
+    assert refused.status_code == 429
+    assert refused.get_json()["code"] == "rate_limited"
+    assert int(refused.headers["Retry-After"]) > 0
+
+
+def test_the_spraying_budget_belongs_to_that_address_alone(
+    test_client, developer, password, small_source_budget
+):
+    for index in range(small_source_budget):
+        test_client.post(
+            TOKENS_URL, json={"email": f"person{index}@example.com", "password": "x"}
+        )
+
+    elsewhere = test_client.post(
+        TOKENS_URL,
+        json={"email": developer.email, "password": password},
+        environ_base={"REMOTE_ADDR": "198.51.100.11"},
+    )
+    assert elsewhere.status_code == 201
+
+
+def test_a_token_does_not_clear_the_spraying_budget(
+    test_client, developer, password, small_source_budget
+):
+    """A sprayer holding one account of their own must not reset it."""
+    for index in range(small_source_budget - 1):
+        test_client.post(
+            TOKENS_URL, json={"email": f"person{index}@example.com", "password": "x"}
+        )
+    ok = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": password}
+    )
+    assert ok.status_code == 201
+
+    test_client.post(
+        TOKENS_URL, json={"email": "person98@example.com", "password": "x"}
+    )
+    refused = test_client.post(
+        TOKENS_URL, json={"email": "person99@example.com", "password": "x"}
+    )
+    assert refused.status_code == 429
 
 
 # ── GET /api/v1/auth/whoami ──────────────────────────────────────────
@@ -334,6 +437,62 @@ def test_creating_a_token_from_the_page_shows_it_once(test_client, developer, pa
     # The list page that follows shows the prefix, never the token again.
     listing = test_client.get("/developer/tokens").get_data(as_text=True)
     assert row.prefix in listing
+
+
+def _sign_in(test_client, developer, password):
+    test_client.post(
+        "/login",
+        data={"email": developer.email, "password": password},
+        follow_redirects=True,
+    )
+
+
+def test_each_scope_says_what_it_allows(test_client, developer, password):
+    """The form offered raw checkboxes named read_spl and write_spl."""
+    _sign_in(test_client, developer, password)
+
+    page = test_client.get("/developer/tokens/new").get_data(as_text=True)
+
+    assert page.count('class="form-check-input"') == 2
+    assert "Publish product lines and their releases" in page
+    assert "Read product lines from the command line" in page
+    assert "<code" in page and "write_spl</code>" in page
+
+
+def test_the_new_token_can_be_copied_in_one_click(test_client, developer, password):
+    _sign_in(test_client, developer, password)
+
+    created = test_client.post(
+        "/developer/tokens/new",
+        data={"name": "laptop", "scopes": ["read_spl"], "ttl_days": 30},
+    ).get_data(as_text=True)
+
+    assert 'id="apikeys-copy"' in created
+    assert "navigator.clipboard" in created
+
+
+def test_revoking_asks_first_and_no_name_can_break_out(
+    test_client, developer, password
+):
+    """The token's name is the developer's own text, so it reaches the
+    confirmation as JSON in a single quoted attribute."""
+    import html as html_module
+    import json
+    import re
+
+    _sign_in(test_client, developer, password)
+    hostile = "x'+alert`1`+'"
+    test_client.post(
+        "/developer/tokens/new",
+        data={"name": hostile, "scopes": ["read_spl"], "ttl_days": 30},
+    )
+
+    page = test_client.get("/developer/tokens").get_data(as_text=True)
+    scripts = [html_module.unescape(m) for m in re.findall(r"onsubmit='([^']*)'", page)]
+    assert len(scripts) == 1
+    call = re.fullmatch(r"return confirm\((\".*\")\)", scripts[0])
+    assert call, scripts[0]
+    assert hostile in json.loads(call.group(1))
 
 
 def test_the_create_form_refuses_a_token_with_no_scope(
@@ -511,12 +670,31 @@ def test_an_absurdly_long_address_is_refused_before_it_is_counted(test_client):
     assert response.get_json()["code"] == "invalid_request"
 
 
-def test_a_flood_of_distinct_addresses_does_not_grow_the_throttle_without_bound(
-    test_client,
+def test_a_flood_of_distinct_addresses_takes_no_memory_in_the_worker(test_client):
+    """The flood goes to the shared table as digests, never into the process."""
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+
+    for index in range(200):
+        test_client.post(
+            TOKENS_URL, json={"email": f"{index}@example.com", "password": "x"}
+        )
+
+    assert credential_throttle.size() == 0
+    assert account_throttle.size() == 0
+    # Three rows a failure, one each for the source, address and account
+    # buckets. Two hundred is exactly the source budget, so none is refused.
+    assert _throttle_rows(test_client.application) == 600
+
+
+def test_a_flood_without_the_table_does_not_grow_the_worker_without_bound(
+    test_client, without_the_throttle_table
 ):
+    """The per process fallback keeps its ceiling, APIKEYS_THROTTLE_MAX_KEYS."""
     from splent_io.splent_feature_apikeys.throttle import credential_throttle
 
-    test_client.application.config["APIKEYS_THROTTLE_MAX_KEYS"] = 20
     credential_throttle.max_keys = 20
     try:
         for index in range(200):
@@ -526,7 +704,6 @@ def test_a_flood_of_distinct_addresses_does_not_grow_the_throttle_without_bound(
         assert credential_throttle.size() <= 20
     finally:
         credential_throttle.max_keys = 10_000
-        test_client.application.config["APIKEYS_THROTTLE_MAX_KEYS"] = 10_000
 
 
 # ── The throttle must never become a lockout ─────────────────────────
@@ -579,3 +756,215 @@ def test_guessing_from_a_pool_of_addresses_is_still_stopped(test_client, develop
 
     assert 429 in statuses
     assert statuses[-1] == 429
+
+
+# ── One count for every worker ───────────────────────────────────────
+#
+# The production rehearsal sent forty wrong passwords to this endpoint behind
+# seventeen gunicorn workers and met two refusals: each worker kept its own
+# count. The count now lives in auth's shared table.
+
+
+def _throttle_rows(app):
+    from splent_io.splent_feature_auth.models import ThrottleFailure
+
+    with app.app_context():
+        with db.engine.connect() as connection:
+            return connection.execute(
+                sa.select(sa.func.count()).select_from(ThrottleFailure.__table__)
+            ).scalar_one()
+
+
+def _nothing_counted_in_the_process():
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+
+    assert credential_throttle.size() == 0
+    assert account_throttle.size() == 0
+
+
+@pytest.fixture
+def second_worker(test_client):
+    """Another application instance on the same database, as another
+    gunicorn worker would be."""
+    from splent_framework.nav.nav_registry import (
+        clear_nav_items,
+        get_nav_items,
+        register_nav_item,
+    )
+    from splent_framework.utils.app_loader import get_create_app_in_testing_mode
+
+    nav_snapshot = get_nav_items()
+    app = get_create_app_in_testing_mode()
+    try:
+        yield app
+    finally:
+        with app.app_context():
+            db.engine.dispose()
+        clear_nav_items()
+        for item in nav_snapshot:
+            register_nav_item(**item)
+
+
+@pytest.fixture
+def without_the_throttle_table(test_client):
+    """The image is deployed, db:upgrade has not created auth's table yet."""
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+    from splent_io.splent_feature_auth.models import ThrottleFailure
+
+    app = test_client.application
+    with app.app_context():
+        ThrottleFailure.__table__.drop(db.engine)
+    yield
+    credential_throttle.reset()
+    account_throttle.reset()
+    with app.app_context():
+        ThrottleFailure.__table__.create(db.engine, checkfirst=True)
+
+
+def test_failures_are_counted_in_the_shared_table(test_client, developer):
+    from splent_io.splent_feature_apikeys.throttle import (
+        account_throttle,
+        credential_throttle,
+    )
+
+    for _ in range(3):
+        test_client.post(TOKENS_URL, json={"email": developer.email, "password": "no"})
+
+    # One row each for the source, address and account buckets each time.
+    assert _throttle_rows(test_client.application) == 9
+    assert credential_throttle.size() == 0
+    assert account_throttle.size() == 0
+
+
+def test_guessing_across_workers_is_refused_after_one_budget(
+    test_client, second_worker, developer
+):
+    clients = (test_client, second_worker.test_client())
+    statuses = [
+        clients[index % 2]
+        .post(TOKENS_URL, json={"email": developer.email, "password": f"g{index}"})
+        .status_code
+        for index in range(7)
+    ]
+
+    assert statuses == [401] * 5 + [429, 429]
+    # Both instances live in this one test process and would share a per
+    # process counter, so the count must be found in the table, not there.
+    _nothing_counted_in_the_process()
+    assert _throttle_rows(test_client.application) > 0
+
+
+def test_the_refusal_across_workers_is_still_json_with_retry_after(
+    test_client, second_worker, developer
+):
+    for _ in range(5):
+        test_client.post(TOKENS_URL, json={"email": developer.email, "password": "no"})
+
+    refused = second_worker.test_client().post(
+        TOKENS_URL, json={"email": developer.email, "password": "no"}
+    )
+
+    assert refused.status_code == 429
+    assert refused.get_json()["code"] == "rate_limited"
+    assert int(refused.headers["Retry-After"]) > 0
+    _nothing_counted_in_the_process()
+
+
+def test_a_success_on_one_worker_clears_the_count_on_the_other(
+    test_client, second_worker, developer, password
+):
+    for _ in range(4):
+        test_client.post(TOKENS_URL, json={"email": developer.email, "password": "no"})
+    other = second_worker.test_client()
+    assert (
+        other.post(
+            TOKENS_URL, json={"email": developer.email, "password": password}
+        ).status_code
+        == 201
+    )
+
+    for _ in range(5):
+        assert (
+            test_client.post(
+                TOKENS_URL, json={"email": developer.email, "password": "no"}
+            ).status_code
+            == 401
+        )
+
+
+def test_without_the_table_the_endpoint_still_throttles(
+    test_client, developer, password, without_the_throttle_table
+):
+    attempt = {"email": developer.email, "password": "not it"}
+    for _ in range(5):
+        assert test_client.post(TOKENS_URL, json=attempt).status_code == 401
+
+    refused = test_client.post(TOKENS_URL, json=attempt)
+    assert refused.status_code == 429
+    assert refused.get_json()["code"] == "rate_limited"
+
+    allowed = test_client.post(
+        TOKENS_URL,
+        json={"email": developer.email, "password": password},
+        environ_overrides={"REMOTE_ADDR": "10.9.9.9"},
+    )
+    assert allowed.status_code == 201
+
+
+# ── Deleting an account that owns tokens ─────────────────────────────
+
+
+def test_the_accounts_screen_deletes_an_account_with_tokens(
+    test_client, developer, password
+):
+    """It answered 500 (IntegrityError on api_token.user_id)."""
+    app = test_client.application
+    with app.app_context():
+        ApiTokenService().mint(developer, "laptop", ["read_spl"], 30)
+        db.session.add(
+            User(email="boss@example.com", password="boss12345", role="admin")
+        )
+        db.session.commit()
+
+    test_client.post(
+        "/login", data={"email": "boss@example.com", "password": "boss12345"}
+    )
+    response = test_client.post(f"/admin/users/{developer.id}/delete")
+
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(User, developer.id) is None
+        assert ApiToken.query.filter_by(user_id=developer.id).count() == 0
+
+
+def test_the_panel_generic_delete_takes_an_account_with_tokens(test_client, developer):
+    """The admin panel's generic CRUD deletes with the session directly, and
+    auth announces that deletion too, so the tokens go with the account."""
+    app = test_client.application
+    if "admin.delete" not in app.view_functions:
+        pytest.skip("the admin panel is not installed in this product")
+    with app.app_context():
+        ApiTokenService().mint(developer, "laptop", ["read_spl"], 30)
+        db.session.add(
+            User(email="boss@example.com", password="boss12345", role="admin")
+        )
+        db.session.commit()
+
+    test_client.post(
+        "/login", data={"email": "boss@example.com", "password": "boss12345"}
+    )
+    response = test_client.post(
+        f"/admin/User/{developer.id}/delete", follow_redirects=True
+    )
+
+    assert response.status_code == 200
+    assert b"alert-danger" not in response.data
+    with app.app_context():
+        assert db.session.get(User, developer.id) is None
+        assert ApiToken.query.filter_by(user_id=developer.id).count() == 0

@@ -202,3 +202,43 @@ msgstr "Portátil"
 msgid "Cancel"
 msgstr "Cancelar"
 
+#: forms.py
+msgid "Something that tells you later what this token is for"
+msgstr "Algo que te recuerde más adelante para qué sirve este token"
+
+#: forms.py
+msgid "Pick at least one scope"
+msgstr "Elige al menos un ámbito"
+
+#: forms.py
+msgid "Expires in days"
+msgstr "Caduca en días"
+
+#: forms.py
+msgid "Leave empty for a token that never expires"
+msgstr "Déjalo vacío para un token que no caduque nunca"
+
+#: forms.py
+msgid "Create token"
+msgstr "Crear token"
+
+#: forms.py
+msgid "Read product lines from the command line"
+msgstr "Leer líneas de producto desde la línea de comandos"
+
+#: forms.py
+msgid "Publish product lines and their releases"
+msgstr "Publicar líneas de producto y sus versiones"
+
+#: templates/apikeys/created.html
+msgid "Copy"
+msgstr "Copiar"
+
+#: templates/apikeys/created.html
+msgid "Copied"
+msgstr "Copiado"
+
+#: templates/apikeys/index.html
+#, python-format
+msgid "Revoke %(name)s? Anything that uses it stops working at once."
+msgstr "¿Revocar %(name)s? Lo que lo use dejará de funcionar en ese momento."

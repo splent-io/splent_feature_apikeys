@@ -85,10 +85,26 @@ curl https://<product>/api/v1/auth/whoami \
 Omitting `ttl_days` gives the product default; sending it as `null` gives a
 token that never expires.
 
-Failed credential attempts are throttled per caller and account. Users are
-created inactive and an administrator activates them, so an account still
-waiting is answered with `403` and a message that says exactly that, never
-with "wrong password".
+Failed credential attempts are throttled, and a refusal is a `429` with a
+`Retry-After` header and the code `rate_limited`. Three budgets are counted.
+One address against every account and one address against one account are
+checked before the password is, and one account from every address together
+only after wrong credentials, so the right password is never refused because
+a stranger made noise. The counts
+live in a table of the product's database that auth owns
+(`auth_throttle_failure`), so every gunicorn worker and every container
+shares them. Until auth's migration has created that table each worker
+counts on its own and says so in the log. An account is counted however its
+address is spelled. The database matches addresses under its collation, so
+`dëveloper@example.com` or a full-width spelling reaches the same account, and both
+budgets are keyed on the account it resolves to, never on the typed text.
+The budget of one address against every account stops a caller spraying one
+password over many accounts. A token does not clear it, and it sits far
+above what an office or a campus behind one address gets wrong honestly.
+
+Users are created inactive and an administrator activates them, so an
+account still waiting is answered with `403` and a message that says exactly
+that, never with "wrong password".
 
 ## Pages
 
@@ -98,17 +114,34 @@ with "wrong password".
 A link appears in the authenticated sidebar
 (`layout.authenticated_sidebar` hook).
 
+## When an account is deleted
+
+A token acts as its owner, so it goes with the owner. auth sends
+`user-deleting` from the database session just before an account is
+deleted, whoever deletes it (the accounts screen, the admin panel's generic
+CRUD, the terminal), and this feature deletes that account's tokens through
+the same session, in the same transaction. See `signals.py`.
+
 ## Configuration
 
 | Variable                       | Default | Meaning                          |
 |--------------------------------|---------|----------------------------------|
 | `APIKEYS_DEFAULT_TTL_DAYS`     | 90      | Life of a token when none is asked |
-| `APIKEYS_MAX_LOGIN_ATTEMPTS`   | 5       | Failed attempts per window       |
+| `APIKEYS_MAX_LOGIN_ATTEMPTS`   | 5       | Failed attempts per address and account in a window |
+| `APIKEYS_MAX_ACCOUNT_ATTEMPTS` | 20      | Failed attempts per account from every address in a window |
+| `APIKEYS_MAX_ADDRESS_ATTEMPTS` | 200     | Failed attempts per address against every account in a window |
 | `APIKEYS_LOGIN_WINDOW_SECONDS` | 300     | Length of that window            |
+| `APIKEYS_THROTTLE_MAX_KEYS`    | 10000   | Counters one worker keeps while auth's table is missing |
 
-All three have working defaults, so the feature needs no `.env` entry.
+All of them have working defaults, so the feature needs no `.env` entry.
 
 ## Install
+
+This feature counts failed logins through auth's shared throttle
+(`splent_io.splent_feature_auth.throttle` and its migration
+`auth0003_throttle`), which auth v1.18.0 and earlier do not have. Pin it with
+an auth release that ships them, and release that auth first. With an older
+auth the app stops at startup on an `ImportError`.
 
 ```bash
 splent feature:install splent-io/splent_feature_apikeys

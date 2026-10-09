@@ -31,7 +31,14 @@ def inject_config(app):
             "APIKEYS_MAX_ACCOUNT_ATTEMPTS": int(
                 os.getenv("APIKEYS_MAX_ACCOUNT_ATTEMPTS", "20")
             ),
-            # Hard ceiling on how many throttle buckets one worker holds. The
+            # Failed attempts allowed from ONE address against every account
+            # together, for the sprayer a per account budget never sees. Far
+            # above an office or campus NAT's honest mistakes.
+            "APIKEYS_MAX_ADDRESS_ATTEMPTS": int(
+                os.getenv("APIKEYS_MAX_ADDRESS_ATTEMPTS", "200")
+            ),
+            # Hard ceiling on how many throttle buckets one worker holds while
+            # it counts on its own, before auth's shared table exists. That
             # store is the only thing an unauthenticated caller can make this
             # process allocate, so it is bounded rather than trusted.
             "APIKEYS_THROTTLE_MAX_KEYS": int(

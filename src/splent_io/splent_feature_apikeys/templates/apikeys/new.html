@@ -31,15 +31,21 @@
                     {% endfor %}
                 </div>
 
-                <div class="mb-3">
-                    {{ form.scopes.label(class="form-label") }}
-                    <div class="list-unstyled apikeys-scopes">
-                        {{ form.scopes() }}
-                    </div>
+                <fieldset class="mb-3">
+                    <legend class="form-label fs-6 mb-2">{{ form.scopes.label.text }}</legend>
+                    {% for option in form.scopes %}
+                        <div class="form-check">
+                            {{ option(class="form-check-input") }}
+                            <label class="form-check-label" for="{{ option.id }}">
+                                {{ option.label.text }}
+                                <code class="ms-1 small">{{ option.data }}</code>
+                            </label>
+                        </div>
+                    {% endfor %}
                     {% for error in form.scopes.errors %}
                         <div class="text-danger">{{ error }}</div>
                     {% endfor %}
-                </div>
+                </fieldset>
 
                 <div class="mb-3">
                     {{ form.ttl_days.label(class="form-label") }}
