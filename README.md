@@ -1,12 +1,12 @@
 # splent_feature_apikeys
 
-Developer API tokens for a SPLENT product. A port of the UVLHub `apikeys`
-feature to SPLENT conventions, and the only place in a product where a
-password is exchanged for a credential a machine can carry.
+Developer API tokens for a SPLENT product, and the only place in a product
+where a password is exchanged for a credential a machine can carry.
 
 It owns tokens and nothing else. It does not know what the tokens are used
-for, and it never touches the `auth` feature: credentials are checked through
-the `AuthenticationService` that auth already registers.
+for, since the features that guard routes with a token register the scopes
+they check. It never touches the `auth` feature either, because credentials
+are checked through the `AuthenticationService` that auth already registers.
 
 ## The model
 
@@ -18,7 +18,7 @@ the `AuthenticationService` that auth already registers.
 | `name`         | Human label chosen by the owner                            |
 | `token_hash`   | sha256 of the plaintext, hex. The plaintext is never stored |
 | `prefix`       | First 15 characters of the plaintext, indexed, safe to show |
-| `scopes`       | Comma separated, as in UVLHub                              |
+| `scopes`       | Comma separated scope names                                |
 | `created_at`, `expires_at`, `revoked_at`, `last_used_at` | lifecycle |
 
 A plaintext token looks like `splent_<64 hex characters>`. The `splent_`
@@ -27,9 +27,44 @@ indexed lookup instead of a table scan.
 
 ## Scopes
 
-`read_spl` and `write_spl`. Unknown names are dropped, and a request that
-asks for nothing but unknown names is refused rather than silently producing
-a token that can do nothing.
+A scope belongs to the feature that checks it. That feature registers it
+from its own `init_feature`, with a label the token form shows beside the
+checkbox.
+
+```python
+from flask_babel import lazy_gettext as _l
+from splent_io.splent_feature_apikeys.scopes import register_api_scope
+
+def init_feature(app):
+    register_api_scope("read_reports", _l("Read the published reports"))
+    register_api_scope("write_reports", _l("Publish and withdraw reports"))
+```
+
+This feature registers `read_spl` and `write_spl` itself, the scopes of the
+SPLENT command line. `register_api_scope(name, label=None, order=100)` lists
+lower orders first, and registering a name again replaces its label.
+
+What a product hands out is decided at request time by two settings.
+
+| Setting                  | Empty means            | A list means                               |
+|--------------------------|------------------------|--------------------------------------------|
+| `APIKEYS_SCOPES`         | every registered scope | only the registered scopes it names        |
+| `APIKEYS_DEFAULT_SCOPES` | every offered scope    | what a caller gets when it does not choose |
+
+```toml
+# A product whose tokens are for its own API, not for the command line
+[tool.splent.config]
+APIKEYS_SCOPES = ["read_reports", "write_reports"]
+APIKEYS_DEFAULT_SCOPES = ["read_reports"]
+```
+
+The token form, `POST /api/v1/auth/tokens` and `ApiTokenService.mint` all
+read them, so they always agree. A scope that is not offered is dropped from
+a request, a default that is not offered is never granted, and a request
+that asks for nothing that is offered is refused rather than silently
+producing a token that can do nothing. Narrowing the offer later never
+breaks a token already issued, because a token keeps the scopes it was
+minted with.
 
 ## The service
 
@@ -44,6 +79,7 @@ api_token_service.find(plaintext)         # row whatever its state, to explain a
 api_token_service.revoke(row.id, user)    # only the owner can revoke
 api_token_service.touch(row)              # last_used_at, at most once every 5 minutes
 api_token_service.authenticate(email, password)  # (user, None) or (None, reason)
+api_token_service.header_aliases()        # extra headers a token is read from
 ```
 
 `mint` returns the plaintext once. Nothing else in the product can ever
@@ -63,7 +99,22 @@ def publish():
 
 `require_token()` with no scope accepts any usable token. For routes where a
 token is one of several ways in, call `resolve_token(scope)` directly: it
-returns `(api_token, None)` or `(None, (response, status))`.
+returns `(api_token, None)` or `(None, (response, status))`. `bearer_token()`
+tells whether the request presents a token at all, without checking it.
+
+A token travels in `Authorization: Bearer <token>`. Clients written against
+another convention can send it raw in a header the product names in
+`APIKEYS_HEADER_ALIASES`, and every guarded route accepts it there too. When
+both are present the Bearer header wins.
+
+```toml
+[tool.splent.config]
+APIKEYS_HEADER_ALIASES = ["X-API-Key"]
+```
+
+```bash
+curl https://<product>/api/v1/auth/whoami -H "X-API-Key: splent_..."
+```
 
 ## Endpoints
 
@@ -114,6 +165,23 @@ that, never with "wrong password".
 A link appears in the authenticated sidebar
 (`layout.authenticated_sidebar` hook).
 
+## Developer links
+
+Right after that link the sidebar entry opens the slot
+`apikeys.sidebar.developer`, so other features can put their developer
+links next to the tokens. Each one renders its own sidebar item, and an
+empty slot renders nothing.
+
+```python
+from flask import render_template
+from splent_framework.hooks.template_hooks import register_template_hook
+
+def api_docs_link():
+    return render_template("hooks/sidebar_api_docs.html")
+
+register_template_hook("apikeys.sidebar.developer", api_docs_link, order=10)
+```
+
 ## When an account is deleted
 
 A token acts as its owner, so it goes with the owner. auth sends
@@ -132,6 +200,10 @@ the same session, in the same transaction. See `signals.py`.
 | `APIKEYS_MAX_ADDRESS_ATTEMPTS` | 200     | Failed attempts per address against every account in a window |
 | `APIKEYS_LOGIN_WINDOW_SECONDS` | 300     | Length of that window            |
 | `APIKEYS_THROTTLE_MAX_KEYS`    | 10000   | Counters one worker keeps while auth's table is missing |
+| `APIKEYS_MAX_BODY_BYTES`       | 8192    | Largest body the token endpoints read |
+| `APIKEYS_SCOPES`               | `[]`    | Registered scopes the product offers, empty for all |
+| `APIKEYS_DEFAULT_SCOPES`       | `[]`    | Scopes granted when none are asked for, empty for all offered |
+| `APIKEYS_HEADER_ALIASES`       | `[]`    | Extra headers that carry the raw token |
 
 All of them have working defaults, so the feature needs no `.env` entry.
 

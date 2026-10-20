@@ -3,3 +3,7 @@
         <i class="align-middle" data-feather="key"></i> <span class="align-middle">{{ _('API tokens') }}</span>
     </a>
 </li>
+{# Developer links other features add right after the tokens (API docs, a
+   client library...). Each contributes its own sidebar item markup, and an
+   empty slot renders nothing. #}
+{{ render_template_hooks("apikeys.sidebar.developer") }}

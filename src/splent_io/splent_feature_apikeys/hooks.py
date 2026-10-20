@@ -2,6 +2,12 @@
 
 The feature adds one entry to the authenticated sidebar so a logged in
 developer can find their tokens. Nothing is shown to anonymous visitors.
+
+Right after that entry it opens the slot ``apikeys.sidebar.developer``, where
+other features put their developer links (the API documentation, say), so
+they sit next to the tokens they are used with:
+
+    register_template_hook("apikeys.sidebar.developer", my_link, order=10)
 """
 
 from flask import render_template

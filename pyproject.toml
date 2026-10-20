@@ -33,7 +33,7 @@ cli_version = "1.14.0"
 # and provides.routes_manual (routes built from configuration at
 # registration time, which have no literal path to find in source).
 [tool.splent.contract]
-description = "Developer API tokens: mint, verify, revoke, and a Bearer decorator for the product's own API"
+description = "Developer API tokens: mint, verify, revoke, a registry where features declare the scopes they check, and a token decorator for the product's own API"
 archetype = "full"
 category = "security"
 tags = ["api", "tokens", "authentication", "developer"]
@@ -51,14 +51,14 @@ docker     = []
 
 [tool.splent.contract.requires]
 features = ["auth"]
-env_vars = ["APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_THROTTLE_MAX_KEYS"]
+env_vars = ["APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS"]
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["ApiTokenService"]
 templates = ["apikeys/created.html", "apikeys/index.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
 models    = ["ApiToken"]
-hooks     = ["layout.authenticated_sidebar"]
+hooks     = ["apikeys.sidebar.developer", "layout.authenticated_sidebar"]
 routes    = true
 
 # ── Configuration ─────────────────────────────────────────────────────────
@@ -86,3 +86,15 @@ APIKEYS_THROTTLE_MAX_KEYS = 10000
 # Largest body accepted on the token endpoints. They take a short JSON
 # object, and anything larger is not a client that means well.
 APIKEYS_MAX_BODY_BYTES = 8192
+# The scopes this product hands out, out of those its features register with
+# register_api_scope (this feature registers read_spl and write_spl). Empty
+# offers every registered scope; a list offers only the scopes named.
+APIKEYS_SCOPES = []
+# What a token gets when its creator does not choose, and what the token form
+# ticks. Empty grants every offered scope; a name that is not offered is
+# never granted.
+APIKEYS_DEFAULT_SCOPES = []
+# Extra request headers that carry the raw token, besides
+# Authorization: Bearer, for clients built for another convention, for
+# example ["X-API-Key"]. An Authorization: Bearer header always wins.
+APIKEYS_HEADER_ALIASES = []

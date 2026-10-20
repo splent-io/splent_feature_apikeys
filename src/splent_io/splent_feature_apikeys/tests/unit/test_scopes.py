@@ -1,0 +1,229 @@
+"""
+Unit tests for the scope registry and the two settings that narrow it.
+
+The registry is what features fill from init_feature; APIKEYS_SCOPES and
+APIKEYS_DEFAULT_SCOPES are what a product decides. Every reader (the form,
+the JSON endpoint, mint) goes through these functions, so they are tested
+here once with no database and no HTTP.
+"""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from splent_io.splent_feature_apikeys.scopes import (
+    clean_scopes,
+    default_scopes,
+    offered_scopes,
+    register_api_scope,
+    registered_scopes,
+    scope_choices,
+    scope_label,
+)
+from splent_io.splent_feature_apikeys.services import (
+    MAX_SCOPES_LENGTH,
+    ApiTokenService,
+)
+
+pytestmark = pytest.mark.usefixtures("app_ctx")
+
+
+def make_service():
+    service = ApiTokenService()
+    service.repository = MagicMock()
+    return service
+
+
+@pytest.fixture
+def offer_everything(test_app, monkeypatch):
+    """No product setting: every registered scope is offered."""
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", [])
+
+
+# ── what this feature registers itself ───────────────────────────────
+
+
+def test_the_command_line_scopes_are_registered_by_the_feature():
+    assert {"read_spl", "write_spl"} <= set(registered_scopes())
+
+
+def test_the_command_line_scopes_keep_their_labels():
+    assert str(scope_label("write_spl")) == "Publish product lines and their releases"
+
+
+# ── registering ──────────────────────────────────────────────────────
+
+
+def test_a_registered_scope_is_offered_with_its_label(
+    isolated_scopes, offer_everything
+):
+    register_api_scope("read_reports", "Read the reports")
+
+    assert "read_reports" in offered_scopes()
+    assert ("read_reports", "Read the reports") in scope_choices()
+
+
+def test_scopes_are_listed_in_registration_order(isolated_scopes, offer_everything):
+    isolated_scopes._scopes.clear()
+    register_api_scope("b_scope")
+    register_api_scope("a_scope")
+
+    assert registered_scopes() == ["b_scope", "a_scope"]
+
+
+def test_a_lower_order_is_listed_first(isolated_scopes, offer_everything):
+    isolated_scopes._scopes.clear()
+    register_api_scope("later")
+    register_api_scope("sooner", order=10)
+
+    assert registered_scopes() == ["sooner", "later"]
+
+
+def test_registering_again_replaces_the_label_and_keeps_the_place(
+    isolated_scopes, offer_everything
+):
+    isolated_scopes._scopes.clear()
+    register_api_scope("first", "Old label")
+    register_api_scope("second")
+    register_api_scope("first", "New label")
+
+    assert registered_scopes() == ["first", "second"]
+    assert scope_label("first") == "New label"
+
+
+def test_a_scope_without_a_label_is_shown_by_its_name(isolated_scopes):
+    register_api_scope("bare_scope")
+    assert scope_label("bare_scope") == "bare_scope"
+
+
+@pytest.mark.parametrize("name", ["", "read,write", "two words", " padded", None])
+def test_a_name_that_would_break_the_stored_list_is_refused(isolated_scopes, name):
+    with pytest.raises(ValueError):
+        register_api_scope(name, "Label")
+
+
+# ── what a product offers ────────────────────────────────────────────
+
+
+def test_without_a_setting_every_registered_scope_is_offered(
+    isolated_scopes, offer_everything
+):
+    register_api_scope("read_reports")
+
+    assert offered_scopes() == registered_scopes()
+
+
+def test_the_setting_offers_only_the_scopes_it_names(
+    test_app, monkeypatch, isolated_scopes
+):
+    register_api_scope("read_reports")
+    register_api_scope("write_reports")
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["write_reports"])
+
+    assert offered_scopes() == ["write_reports"]
+    assert [name for name, _label in scope_choices()] == ["write_reports"]
+
+
+def test_the_command_line_scopes_go_when_the_product_names_others(
+    test_app, monkeypatch, isolated_scopes
+):
+    register_api_scope("read_reports")
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_reports"])
+
+    assert "read_spl" not in offered_scopes()
+    assert clean_scopes(["read_spl", "read_reports"]) == ["read_reports"]
+
+
+def test_a_name_no_feature_registered_is_not_offered(test_app, monkeypatch):
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "ghost"])
+
+    assert offered_scopes() == ["read_spl"]
+
+
+def test_a_setting_written_as_one_comma_separated_string_is_read(test_app, monkeypatch):
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", "write_spl, read_spl")
+
+    assert offered_scopes() == ["read_spl", "write_spl"]
+
+
+# ── what a caller gets when it does not choose ───────────────────────
+
+
+def test_without_a_setting_the_default_is_everything_offered():
+    assert default_scopes() == ["read_spl", "write_spl"]
+
+
+def test_the_default_setting_narrows_what_is_granted(test_app, monkeypatch):
+    monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", ["read_spl"])
+
+    assert default_scopes() == ["read_spl"]
+
+
+def test_a_default_that_is_not_offered_is_never_granted(test_app, monkeypatch):
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl"])
+    monkeypatch.setitem(
+        test_app.config, "APIKEYS_DEFAULT_SCOPES", ["read_spl", "write_spl"]
+    )
+
+    assert default_scopes() == ["read_spl"]
+
+
+# ── minting reads the same answers ───────────────────────────────────
+
+
+def test_mint_without_scopes_grants_the_configured_default(test_app, monkeypatch):
+    monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", ["write_spl"])
+    service = make_service()
+
+    service.mint(MagicMock(id=7), "laptop", None, 30)
+
+    assert service.repository.create.call_args.kwargs["scopes"] == "write_spl"
+
+
+def test_mint_grants_a_scope_another_feature_registered(
+    isolated_scopes, offer_everything
+):
+    register_api_scope("read_reports", "Read the reports")
+    service = make_service()
+
+    service.mint(MagicMock(id=7), "laptop", ["read_reports"], 30)
+
+    assert service.repository.create.call_args.kwargs["scopes"] == "read_reports"
+
+
+def test_mint_refuses_a_registered_scope_the_product_does_not_offer(
+    isolated_scopes,
+):
+    register_api_scope("read_reports")
+    service = make_service()
+
+    with pytest.raises(ValueError):
+        service.mint(MagicMock(id=7), "laptop", ["read_reports"], 30)
+    service.repository.create.assert_not_called()
+
+
+def test_mint_refuses_more_scopes_than_the_column_holds(
+    isolated_scopes, offer_everything
+):
+    names = [f"scope_{index:03d}_{'x' * 20}" for index in range(12)]
+    for name in names:
+        register_api_scope(name)
+    assert len(",".join(names)) > MAX_SCOPES_LENGTH
+    service = make_service()
+
+    with pytest.raises(ValueError):
+        service.mint(MagicMock(id=7), "laptop", names, 30)
+    service.repository.create.assert_not_called()
+
+
+def test_a_misconfigured_setting_is_logged_once(test_app, monkeypatch, caplog):
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "phantom"])
+    monkeypatch.setattr("splent_io.splent_feature_apikeys.scopes._warned", set())
+
+    with caplog.at_level("WARNING", logger="splent_io.splent_feature_apikeys.scopes"):
+        offered_scopes()
+        offered_scopes()
+
+    warnings = [r for r in caplog.records if "phantom" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "APIKEYS_SCOPES" in warnings[0].getMessage()

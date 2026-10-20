@@ -4,19 +4,8 @@ from wtforms import IntegerField, SelectMultipleField, StringField, SubmitField
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
 from wtforms.widgets import CheckboxInput, ListWidget
 
-from splent_io.splent_feature_apikeys.services import (
-    AVAILABLE_SCOPES,
-    DEFAULT_SCOPES,
-    MAX_TTL_DAYS,
-)
-
-
-#: What each scope lets a token do, as the form offers it. A scope with no
-#: entry here is shown by its name alone.
-SCOPE_LABELS = {
-    "read_spl": _l("Read product lines from the command line"),
-    "write_spl": _l("Publish product lines and their releases"),
-}
+from splent_io.splent_feature_apikeys.scopes import default_scopes, scope_choices
+from splent_io.splent_feature_apikeys.services import MAX_TTL_DAYS
 
 
 class ApiTokenForm(FlaskForm):
@@ -29,8 +18,11 @@ class ApiTokenForm(FlaskForm):
     )
     scopes = SelectMultipleField(
         _l("Scopes"),
-        choices=[(scope, SCOPE_LABELS.get(scope, scope)) for scope in AVAILABLE_SCOPES],
-        default=list(DEFAULT_SCOPES),
+        # Callables, so every form built asks the registry and the settings
+        # of the app answering. A fixed list here would be frozen when the
+        # class is defined, before any feature has registered a scope.
+        choices=scope_choices,
+        default=default_scopes,
         option_widget=CheckboxInput(),
         widget=ListWidget(prefix_label=False),
         validators=[DataRequired(message=_l("Pick at least one scope"))],

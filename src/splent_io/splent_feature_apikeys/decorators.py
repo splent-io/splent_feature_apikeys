@@ -1,8 +1,9 @@
 """Bearer token authentication for the API.
 
-Mirrors UVLHub's ``require_api_key`` so the two codebases read alike. The only
-deliberate differences are the header (``Authorization: Bearer <token>`` rather
-than ``X-API-Key``) and the fact that a scope of None accepts any usable token,
+A token travels in ``Authorization: Bearer <token>``. A product whose clients
+were written against another convention names the extra headers that carry
+the raw token in ``APIKEYS_HEADER_ALIASES`` (``["X-API-Key"]``, say), and every
+route guarded here accepts them too. A scope of None accepts any usable token,
 which is what identity endpoints such as whoami need.
 
 EVERY refusal carries a ``code`` as well as a message, and the code is what the
@@ -17,7 +18,7 @@ advising the developer to ask for a scope they already have.
 
 from functools import wraps
 
-from flask import g, jsonify, request
+from flask import current_app, g, jsonify, request
 from flask_babel import gettext as _
 
 from splent_framework.services.service_locator import service_proxy
@@ -40,13 +41,39 @@ def error_payload(code: str, message: str) -> dict:
     return {"error": message, "code": code}
 
 
+def header_aliases() -> list[str]:
+    """The headers besides Authorization that carry a raw token, in the
+    order they are tried. APIKEYS_HEADER_ALIASES, read at request time."""
+    value = current_app.config.get("APIKEYS_HEADER_ALIASES") or []
+    if isinstance(value, str):
+        value = value.split(",")
+    names = []
+    for name in value:
+        name = str(name).strip()
+        # Authorization is read as a Bearer header already. Taking it as an
+        # alias too would accept "Authorization: <token>", a shape the
+        # refusal for a non Bearer scheme exists to turn away.
+        if name and name.lower() != "authorization" and name not in names:
+            names.append(name)
+    return names
+
+
 def bearer_token() -> str | None:
-    """The token carried by the Authorization header, or None."""
+    """The token the request presents, or None.
+
+    ``Authorization: Bearer`` first, so an explicit bearer always wins, then
+    each header named in APIKEYS_HEADER_ALIASES, which carries the token as
+    is, with no scheme in front.
+    """
     header = request.headers.get("Authorization", "")
     scheme, _sep, value = header.partition(" ")
-    if scheme.lower() != "bearer":
-        return None
-    return value.strip() or None
+    if scheme.lower() == "bearer" and value.strip():
+        return value.strip()
+    for name in header_aliases():
+        value = request.headers.get(name, "").strip()
+        if value:
+            return value
+    return None
 
 
 def _refusal(token: str) -> tuple[str, str]:
@@ -64,7 +91,10 @@ def _refusal(token: str) -> tuple[str, str]:
 
 
 def resolve_token(required_scope=None):
-    """Validate the Authorization Bearer header for the given scope.
+    """Validate the token the request presents for the given scope.
+
+    The token is read by :func:`bearer_token`: the Authorization Bearer header,
+    or one of the product's APIKEYS_HEADER_ALIASES.
 
     On success returns (api_token, None) and leaves the token and its owner in
     flask.g (g.api_token / g.api_user) for the request handler. On failure
@@ -115,7 +145,8 @@ def resolve_token(required_scope=None):
 
 
 def require_token(required_scope=None):
-    """Guard a route with a Bearer token carrying ``required_scope``."""
+    """Guard a route with a token carrying ``required_scope``, presented as a
+    Bearer or in one of the product's APIKEYS_HEADER_ALIASES."""
 
     def decorator(f):
         @wraps(f)

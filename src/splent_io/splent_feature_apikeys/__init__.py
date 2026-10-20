@@ -1,6 +1,8 @@
+from flask_babel import lazy_gettext as _l
 from splent_framework.blueprints.base_blueprint import create_blueprint
 from splent_framework.services.service_locator import register_service
 
+from splent_io.splent_feature_apikeys.scopes import register_api_scope
 from splent_io.splent_feature_apikeys.services import ApiTokenService
 
 apikeys_bp = create_blueprint(__name__)
@@ -14,6 +16,19 @@ def init_feature(app):
     # product's budget instead of the module defaults.
     configure_from_app(app)
     _exempt_token_api_from_csrf(app)
+    _register_builtin_scopes()
+
+
+def _register_builtin_scopes():
+    """The scopes of the SPLENT command line, which the marketplace's registry
+    checks and products have offered since this feature existed.
+
+    Registered here so those products keep them without a line of
+    configuration. A product with other uses for its tokens leaves them out
+    by listing what it does offer in APIKEYS_SCOPES.
+    """
+    register_api_scope("read_spl", _l("Read product lines from the command line"))
+    register_api_scope("write_spl", _l("Publish product lines and their releases"))
 
 
 def _exempt_token_api_from_csrf(app):

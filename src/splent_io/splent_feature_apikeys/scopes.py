@@ -1,0 +1,180 @@
+"""What a token can be granted, declared by the features that check it.
+
+A scope belongs to the feature whose routes ask for it: the feature that
+guards ``@require_token("read_reports")`` is the one that knows what
+``read_reports`` lets a token do, and how to say so to the person creating
+the token. So each such feature declares its scopes here from its own
+``init_feature``, with a label, and this feature never has to learn the
+domain of the product it is installed in::
+
+    from flask_babel import lazy_gettext as _l
+    from splent_io.splent_feature_apikeys.scopes import register_api_scope
+
+    def init_feature(app):
+        register_api_scope("read_reports", _l("Read the published reports"))
+
+What a product offers is then decided at request time, from two settings:
+
+- ``APIKEYS_SCOPES`` narrows the registered scopes to the ones the product
+  wants to hand out. Empty means every registered scope.
+- ``APIKEYS_DEFAULT_SCOPES`` is what a caller that does not choose gets, and
+  what the form ticks. Empty means everything offered.
+
+Both are read on every call, never cached at import, so the token form, the
+JSON endpoint and :meth:`ApiTokenService.mint` always agree with the
+configuration of the app that is answering.
+
+The registry only governs what can be GRANTED. A token keeps the scopes it
+was minted with, and ``require_token`` checks those, so narrowing the offer
+later never breaks a token that is already in use.
+
+NOTE: like the framework's registries, _scopes is populated once at app
+startup (init_feature) and read-only during request handling. Registering
+the same name again replaces its label and order, which is the refinement
+semantics used everywhere, and keeps it from appearing twice when a second
+app is created in the same process (tests, reload).
+"""
+
+from __future__ import annotations
+
+import itertools
+import logging
+from typing import NamedTuple
+
+from flask import current_app
+
+logger = logging.getLogger(__name__)
+
+
+class ApiScope(NamedTuple):
+    name: str
+    label: object
+    order: int
+    seq: int
+
+
+_scopes: dict[str, ApiScope] = {}
+_sequence = itertools.count()
+# Misconfigurations already logged. The settings are read on every request,
+# and one warning per mistake is enough to find it.
+_warned: set[tuple[str, tuple[str, ...]]] = set()
+
+
+def register_api_scope(name: str, label=None, order: int = 100) -> None:
+    """Declare a scope a token can be granted.
+
+    Args:
+        name: what ``require_token`` asks for and what the token stores, for
+            example ``"read_reports"``. Tokens keep their scopes comma
+            separated, so a name cannot contain a comma or blank space.
+        label: what the scope lets a token do, shown beside its checkbox on
+            the token form. Pass a lazy string (``lazy_gettext``) so it is
+            translated for each reader rather than once at startup. Without
+            one the form shows the name alone.
+        order: lower is listed first (default 100). Equal orders keep the
+            order of registration.
+
+    Raises:
+        ValueError: when the name is empty or would break the stored list.
+    """
+    name = str(name or "")
+    if (
+        not name
+        or name != name.strip()
+        or "," in name
+        or any(char.isspace() for char in name)
+    ):
+        raise ValueError(
+            f"An API scope name must be one word with no comma, got {name!r}"
+        )
+    known = _scopes.get(name)
+    seq = known.seq if known is not None else next(_sequence)
+    _scopes[name] = ApiScope(name, label, order, seq)
+
+
+def registered_scopes() -> list[str]:
+    """Every scope any feature declared, in listing order."""
+    return [
+        scope.name for scope in sorted(_scopes.values(), key=lambda s: (s.order, s.seq))
+    ]
+
+
+def scope_label(name: str):
+    """The label a scope was registered with, or its name when it has none."""
+    scope = _scopes.get(name)
+    if scope is None or scope.label is None:
+        return name
+    return scope.label
+
+
+def _warn_once(setting: str, names: list[str], problem: str) -> None:
+    key = (setting, tuple(names))
+    if key not in _warned:
+        _warned.add(key)
+        logger.warning("%s names %s: %s", setting, problem, ", ".join(names))
+
+
+def _setting(key: str) -> list[str]:
+    """A list setting, whether config.py split it already or a product put a
+    comma separated string straight into app.config."""
+    value = current_app.config.get(key) or []
+    if isinstance(value, str):
+        value = value.split(",")
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def offered_scopes() -> list[str]:
+    """The scopes this product hands out, in listing order.
+
+    Every registered scope, narrowed to APIKEYS_SCOPES when the product sets
+    it. A name in that setting that no feature registered is ignored, and
+    said so in the log, since it usually means a feature is missing from the
+    product.
+    """
+    registered = registered_scopes()
+    wanted = _setting("APIKEYS_SCOPES")
+    if not wanted:
+        return registered
+    unknown = [name for name in wanted if name not in _scopes]
+    if unknown:
+        _warn_once("APIKEYS_SCOPES", unknown, "scopes no installed feature registers")
+    return [name for name in registered if name in wanted]
+
+
+def default_scopes() -> list[str]:
+    """What a caller that does not choose is granted, in listing order.
+
+    The offered scopes, narrowed to APIKEYS_DEFAULT_SCOPES when the product
+    sets it. A default that is not offered is never granted: the setting can
+    only narrow the offer, not widen it.
+    """
+    offered = offered_scopes()
+    wanted = _setting("APIKEYS_DEFAULT_SCOPES")
+    if not wanted:
+        return offered
+    stray = [name for name in wanted if name not in offered]
+    if stray:
+        _warn_once(
+            "APIKEYS_DEFAULT_SCOPES", stray, "scopes this product does not offer"
+        )
+    return [name for name in offered if name in wanted]
+
+
+def scope_choices() -> list[tuple[str, object]]:
+    """``(name, label)`` for every offered scope, the token form's choices."""
+    return [(name, scope_label(name)) for name in offered_scopes()]
+
+
+def clean_scopes(scopes) -> list[str]:
+    """Keep the offered scopes, in listing order, without repeats.
+
+    Anything else a caller asks for is dropped, so a token can never be
+    granted a scope the product does not hand out.
+    """
+    requested = set(scopes or ())
+    return [scope for scope in offered_scopes() if scope in requested]
+
+
+def clear_api_scopes() -> None:
+    """Drop every registered scope. Intended for use in test teardown."""
+    _scopes.clear()

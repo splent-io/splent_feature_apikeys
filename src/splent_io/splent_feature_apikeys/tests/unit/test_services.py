@@ -27,6 +27,10 @@ from splent_io.splent_feature_apikeys.services import (
 )
 
 
+# mint and clean_scopes read the product's settings of the app answering.
+pytestmark = pytest.mark.usefixtures("app_ctx")
+
+
 def make_service():
     service = ApiTokenService()
     service.repository = MagicMock()

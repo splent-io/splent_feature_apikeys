@@ -13,16 +13,23 @@ from splent_io.splent_feature_apikeys.models import (
     expiry_from_ttl,
     utcnow,
 )
+from splent_io.splent_feature_apikeys.decorators import header_aliases
 from splent_io.splent_feature_apikeys.repositories import ApiTokenRepository
+from splent_io.splent_feature_apikeys.scopes import (
+    clean_scopes,
+    default_scopes,
+)
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
 
-# Canonical list of scopes a token can be granted. Anything else sent in the
-# generation form is dropped, exactly as UVLHub does with its API keys.
-AVAILABLE_SCOPES = ("read_spl", "write_spl")
-# A caller that does not choose gets everything it could have chosen. Narrowing
-# is the caller's job, and the page offers it a checkbox per scope.
-DEFAULT_SCOPES = AVAILABLE_SCOPES
+# What a token can be granted lives in scopes.py. The features that guard
+# routes register their scopes there and the product narrows them with
+# APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES. A caller that does not choose
+# gets the defaults, and anything it asks for that is not offered is dropped.
+
+# Matches the width of ApiToken.scopes, so a product that offers more scopes
+# than one row can hold gets a clear refusal instead of a database error.
+MAX_SCOPES_LENGTH = 256
 
 # Longest life a token may be given, in days.
 MAX_TTL_DAYS = 365
@@ -49,12 +56,6 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def clean_scopes(scopes) -> list[str]:
-    """Keep the known scopes, in the canonical order, without repeats."""
-    requested = set(scopes or ())
-    return [scope for scope in AVAILABLE_SCOPES if scope in requested]
-
-
 class ApiTokenService(BaseService):
     def __init__(self):
         super().__init__(ApiTokenRepository())
@@ -72,10 +73,19 @@ class ApiTokenService(BaseService):
 
         The plaintext is returned here and nowhere else, ever. Losing it means
         minting a new token.
+
+        ``scopes`` of None grants the product's defaults. Otherwise only the
+        scopes the product offers are kept, so what a token can do is decided
+        by the configuration of the app answering, never by the caller alone.
         """
-        granted = DEFAULT_SCOPES if scopes is None else clean_scopes(scopes)
+        granted = default_scopes() if scopes is None else clean_scopes(scopes)
         if not granted:
             raise ValueError("No known scope was requested")
+        if len(",".join(granted)) > MAX_SCOPES_LENGTH:
+            raise ValueError(
+                f"The scopes requested take more than {MAX_SCOPES_LENGTH} "
+                "characters together. Ask for fewer of them."
+            )
 
         name = str(name or "").strip() or "token"
         if len(name) > MAX_NAME_LENGTH:
@@ -152,6 +162,17 @@ class ApiTokenService(BaseService):
         ):
             return api_token
         return self.repository.update(api_token.id, last_used_at=now) or api_token
+
+    # ── How a token is presented ─────────────────────────────────────
+
+    def header_aliases(self) -> list[str]:
+        """The headers besides ``Authorization: Bearer`` that this product
+        reads a raw token from (APIKEYS_HEADER_ALIASES).
+
+        For features that describe the API to its clients, such as generated
+        API documentation, so they announce exactly what is accepted.
+        """
+        return header_aliases()
 
     # ── Credentials ──────────────────────────────────────────────────
 

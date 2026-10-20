@@ -67,7 +67,7 @@ class ApiToken(db.Model):
     # only thing verify() can search on.
     prefix = db.Column(db.String(16), nullable=False, index=True)
 
-    # Comma separated, matching the shape UVLHub uses for its API keys.
+    # Comma separated scope names, the ones registered in scopes.py.
     scopes = db.Column(db.String(256), nullable=False, default="")
 
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)

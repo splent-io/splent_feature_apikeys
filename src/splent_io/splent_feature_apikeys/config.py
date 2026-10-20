@@ -10,6 +10,11 @@ To regenerate from source code: splent feature:inject-config splent_feature_apik
 import os
 
 
+def _list(value: str) -> list[str]:
+    """A comma separated variable, as product:env writes a TOML list."""
+    return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+
 def inject_config(app):
     app.config.update(
         {
@@ -47,5 +52,14 @@ def inject_config(app):
             # Largest body POST /api/v1/auth/tokens will read, in bytes. It
             # carries an e-mail, a password and a label.
             "APIKEYS_MAX_BODY_BYTES": int(os.getenv("APIKEYS_MAX_BODY_BYTES", "8192")),
+            # The registered scopes this product hands out. Empty offers
+            # every scope the installed features registered.
+            "APIKEYS_SCOPES": _list(os.getenv("APIKEYS_SCOPES", "")),
+            # What a caller that does not choose is granted, and what the
+            # token form ticks. Empty grants everything offered.
+            "APIKEYS_DEFAULT_SCOPES": _list(os.getenv("APIKEYS_DEFAULT_SCOPES", "")),
+            # Headers besides Authorization: Bearer that carry the raw token,
+            # for API clients written against another convention.
+            "APIKEYS_HEADER_ALIASES": _list(os.getenv("APIKEYS_HEADER_ALIASES", "")),
         }
     )

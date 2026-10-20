@@ -2,6 +2,7 @@ from splent_framework.fixtures.fixtures import *  # noqa: F401,F403
 
 import pytest
 
+from splent_io.splent_feature_apikeys import scopes as scope_registry
 from splent_io.splent_feature_apikeys.services import ApiTokenService
 from splent_io.splent_feature_apikeys.throttle import (
     account_throttle,
@@ -14,6 +15,37 @@ from splent_framework.db import db
 DEVELOPER_EMAIL = "developer@example.com"
 DEVELOPER_PASSWORD = "correct horse battery"
 PENDING_EMAIL = "pending@example.com"
+
+
+@pytest.fixture(autouse=True)
+def apikeys_settings(test_app, monkeypatch):
+    """This feature's own defaults, whatever product runs the suite.
+
+    The product may offer other scopes (its features register them) or read
+    tokens from extra headers. These tests are about this feature, so they
+    see the two scopes it registers itself and the Bearer header alone, and
+    the tests of the settings change them on purpose.
+    """
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "write_spl"])
+    monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
+    monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", [])
+
+
+@pytest.fixture
+def app_ctx(test_app):
+    """An application context, for code that reads the app's settings."""
+    with test_app.app_context():
+        yield test_app
+
+
+@pytest.fixture
+def isolated_scopes():
+    """The scope registry as the product left it, restored afterwards, so a
+    test can register scopes of its own."""
+    saved = dict(scope_registry._scopes)
+    yield scope_registry
+    scope_registry._scopes.clear()
+    scope_registry._scopes.update(saved)
 
 
 @pytest.fixture(autouse=True)
