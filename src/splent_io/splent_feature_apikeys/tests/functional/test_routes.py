@@ -634,11 +634,14 @@ def test_a_scope_refusal_is_told_apart_from_a_dead_token(test_client, developer)
             developer, "read only", ["read_spl"], 30
         )
 
-    response = test_client.post(
-        "/api/v1/spls/demo_spl/releases", headers=auth_header(read_only)
-    )
+    # Asked through resolve_token rather than through a route of another
+    # feature: the refusal is this feature's, whatever the product installs.
+    with test_client.application.test_request_context(
+        "/", headers=auth_header(read_only)
+    ):
+        _token, (response, status) = resolve_token("write_spl")
 
-    assert response.status_code == 403
+    assert status == 403
     assert response.get_json()["code"] == "insufficient_scope"
 
 
