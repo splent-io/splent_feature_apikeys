@@ -13,12 +13,19 @@ domain of the product it is installed in::
     def init_feature(app):
         register_api_scope("read_reports", _l("Read the published reports"))
 
+A scope that lets a token change things registers with ``default=False``.
+It is offered like any other, but a caller only gets it by asking for it::
+
+    register_api_scope("write_reports", _l("Publish reports"), default=False)
+
 What a product offers is then decided at request time, from two settings:
 
 - ``APIKEYS_SCOPES`` narrows the registered scopes to the ones the product
   wants to hand out. Empty means every registered scope.
 - ``APIKEYS_DEFAULT_SCOPES`` is what a caller that does not choose gets, and
-  what the form ticks. Empty means everything offered.
+  what the form ticks. Empty means every offered scope that was registered
+  as a default, so never one registered with ``default=False``. A product
+  can still name such a scope here, and then it is a default.
 
 Both are read on every call, never cached at import, so the token form, the
 JSON endpoint and :meth:`ApiTokenService.mint` always agree with the
@@ -30,9 +37,9 @@ later never breaks a token that is already in use.
 
 NOTE: like the framework's registries, _scopes is populated once at app
 startup (init_feature) and read-only during request handling. Registering
-the same name again replaces its label and order, which is the refinement
-semantics used everywhere, and keeps it from appearing twice when a second
-app is created in the same process (tests, reload).
+the same name again replaces its label, order and default, which is the
+refinement semantics used everywhere, and keeps it from appearing twice when
+a second app is created in the same process (tests, reload).
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ class ApiScope(NamedTuple):
     label: object
     order: int
     seq: int
+    default: bool = True
 
 
 _scopes: dict[str, ApiScope] = {}
@@ -60,7 +68,9 @@ _sequence = itertools.count()
 _warned: set[tuple[str, tuple[str, ...]]] = set()
 
 
-def register_api_scope(name: str, label=None, order: int = 100) -> None:
+def register_api_scope(
+    name: str, label=None, order: int = 100, *, default: bool = True
+) -> None:
     """Declare a scope a token can be granted.
 
     Args:
@@ -73,6 +83,10 @@ def register_api_scope(name: str, label=None, order: int = 100) -> None:
             one the form shows the name alone.
         order: lower is listed first (default 100). Equal orders keep the
             order of registration.
+        default: whether a caller that does not choose gets it while the
+            product leaves APIKEYS_DEFAULT_SCOPES empty (default True). Pass
+            False for a scope that lets a token change things, so a token
+            only gets it when someone asks for it.
 
     Raises:
         ValueError: when the name is empty or would break the stored list.
@@ -89,7 +103,7 @@ def register_api_scope(name: str, label=None, order: int = 100) -> None:
         )
     known = _scopes.get(name)
     seq = known.seq if known is not None else next(_sequence)
-    _scopes[name] = ApiScope(name, label, order, seq)
+    _scopes[name] = ApiScope(name, label, order, seq, bool(default))
 
 
 def registered_scopes() -> list[str]:
@@ -144,14 +158,15 @@ def offered_scopes() -> list[str]:
 def default_scopes() -> list[str]:
     """What a caller that does not choose is granted, in listing order.
 
-    The offered scopes, narrowed to APIKEYS_DEFAULT_SCOPES when the product
-    sets it. A default that is not offered is never granted: the setting can
-    only narrow the offer, not widen it.
+    The offered scopes that were registered as a default, or the offered
+    scopes APIKEYS_DEFAULT_SCOPES names when the product sets it, whatever
+    they were registered with. A default that is not offered is never
+    granted: the setting can only narrow the offer, not widen it.
     """
     offered = offered_scopes()
     wanted = _setting("APIKEYS_DEFAULT_SCOPES")
     if not wanted:
-        return offered
+        return [name for name in offered if _scopes[name].default]
     stray = [name for name in wanted if name not in offered]
     if stray:
         _warn_once(

@@ -107,6 +107,65 @@ def test_the_form_ticks_the_configured_defaults(
     assert boxes == {"read_spl": True, "write_spl": False}
 
 
+def test_the_form_leaves_a_scope_registered_without_default_unticked(
+    test_client, monkeypatch, developer, password, isolated_scopes
+):
+    register_api_scope("read_reports", "Read the published reports")
+    register_api_scope("write_reports", "Publish and withdraw reports", default=False)
+    monkeypatch.setitem(
+        test_client.application.config,
+        "APIKEYS_SCOPES",
+        ["read_reports", "write_reports"],
+    )
+    _sign_in(test_client, developer, password)
+
+    page = test_client.get(NEW_TOKEN_PAGE).get_data(as_text=True)
+    boxes = {
+        value: "checked" in tag
+        for tag in re.findall(r'<input[^>]*name="scopes"[^>]*>', page)
+        for value in re.findall(r'value="([^"]+)"', tag)
+    }
+
+    assert boxes == {"read_reports": True, "write_reports": False}
+
+
+def test_the_endpoint_leaves_out_a_scope_registered_without_default(
+    test_client, monkeypatch, developer, password, isolated_scopes
+):
+    register_api_scope("read_reports", "Read the published reports")
+    register_api_scope("write_reports", "Publish and withdraw reports", default=False)
+    monkeypatch.setitem(
+        test_client.application.config,
+        "APIKEYS_SCOPES",
+        ["read_reports", "write_reports"],
+    )
+
+    response = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": password}
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["scopes"] == ["read_reports"]
+
+
+def test_the_endpoint_asks_for_scopes_when_none_is_a_default(
+    test_client, monkeypatch, developer, password, isolated_scopes
+):
+    register_api_scope("write_reports", "Publish and withdraw reports", default=False)
+    monkeypatch.setitem(
+        test_client.application.config, "APIKEYS_SCOPES", ["write_reports"]
+    )
+
+    response = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": password}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "invalid_request"
+    with test_client.application.app_context():
+        assert db.session.query(ApiToken).count() == 0
+
+
 def test_a_token_created_from_the_page_gets_a_registered_scope(
     test_client, monkeypatch, developer, password, reports_scopes
 ):

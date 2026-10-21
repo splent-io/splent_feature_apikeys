@@ -56,7 +56,8 @@ def inject_config(app):
             # every scope the installed features registered.
             "APIKEYS_SCOPES": _list(os.getenv("APIKEYS_SCOPES", "")),
             # What a caller that does not choose is granted, and what the
-            # token form ticks. Empty grants everything offered.
+            # token form ticks. Empty grants every offered scope that was
+            # registered as a default.
             "APIKEYS_DEFAULT_SCOPES": _list(os.getenv("APIKEYS_DEFAULT_SCOPES", "")),
             # Headers besides Authorization: Bearer that carry the raw token,
             # for API clients written against another convention.

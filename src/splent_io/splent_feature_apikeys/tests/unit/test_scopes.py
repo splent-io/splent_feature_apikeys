@@ -168,6 +168,84 @@ def test_a_default_that_is_not_offered_is_never_granted(test_app, monkeypatch):
     assert default_scopes() == ["read_spl"]
 
 
+# ── scopes registered with default=False ─────────────────────────────
+
+
+@pytest.fixture
+def reports_scopes(isolated_scopes, offer_everything):
+    """A read scope that is a default and a write scope that is not."""
+    register_api_scope("read_reports", "Read the reports")
+    register_api_scope("write_reports", "Publish reports", default=False)
+
+
+def test_a_scope_registered_without_default_is_offered(reports_scopes):
+    assert {"read_reports", "write_reports"} <= set(offered_scopes())
+    assert ("write_reports", "Publish reports") in scope_choices()
+
+
+def test_a_scope_registered_without_default_is_never_an_implicit_default(
+    reports_scopes,
+):
+    defaults = default_scopes()
+
+    assert "write_reports" not in defaults
+    assert "read_reports" in defaults
+
+
+def test_the_default_setting_can_name_a_scope_registered_without_default(
+    test_app, monkeypatch, reports_scopes
+):
+    monkeypatch.setitem(
+        test_app.config, "APIKEYS_DEFAULT_SCOPES", ["read_reports", "write_reports"]
+    )
+
+    assert default_scopes() == ["read_reports", "write_reports"]
+
+
+def test_registering_again_replaces_the_default(isolated_scopes, offer_everything):
+    register_api_scope("write_reports", "Publish reports", default=False)
+    register_api_scope("write_reports", "Publish reports")
+
+    assert "write_reports" in default_scopes()
+
+
+def test_default_is_only_accepted_by_name(isolated_scopes):
+    with pytest.raises(TypeError):
+        register_api_scope("write_reports", "Publish reports", 100, False)
+
+
+def test_mint_without_scopes_leaves_out_a_scope_registered_without_default(
+    reports_scopes,
+):
+    service = make_service()
+
+    service.mint(MagicMock(id=7), "laptop", None, 30)
+
+    granted = service.repository.create.call_args.kwargs["scopes"].split(",")
+    assert "read_reports" in granted
+    assert "write_reports" not in granted
+
+
+def test_mint_grants_a_scope_registered_without_default_when_asked(reports_scopes):
+    service = make_service()
+
+    service.mint(MagicMock(id=7), "laptop", ["write_reports"], 30)
+
+    assert service.repository.create.call_args.kwargs["scopes"] == "write_reports"
+
+
+def test_mint_without_scopes_is_refused_when_no_scope_is_a_default(
+    isolated_scopes, offer_everything
+):
+    isolated_scopes._scopes.clear()
+    register_api_scope("write_reports", "Publish reports", default=False)
+    service = make_service()
+
+    with pytest.raises(ValueError, match="none by default"):
+        service.mint(MagicMock(id=7), "laptop", None, 30)
+    service.repository.create.assert_not_called()
+
+
 # ── minting reads the same answers ───────────────────────────────────
 
 

@@ -37,19 +37,46 @@ from splent_io.splent_feature_apikeys.scopes import register_api_scope
 
 def init_feature(app):
     register_api_scope("read_reports", _l("Read the published reports"))
-    register_api_scope("write_reports", _l("Publish and withdraw reports"))
+    register_api_scope(
+        "write_reports", _l("Publish and withdraw reports"), default=False
+    )
 ```
 
 This feature registers `read_spl` and `write_spl` itself, the scopes of the
-SPLENT command line. `register_api_scope(name, label=None, order=100)` lists
-lower orders first, and registering a name again replaces its label.
+SPLENT command line.
+
+```python
+register_api_scope(name, label=None, order=100, *, default=True)
+```
+
+| Argument  | What it does |
+|-----------|--------------|
+| `label`   | What the token form shows beside the checkbox. Pass a lazy string. Without one the form shows the name |
+| `order`   | Lower orders are listed first. Equal orders keep the order of registration |
+| `default` | `False` keeps the scope out of what a caller gets without choosing, while it is still offered |
+
+Registering a name again replaces its label, order and default.
+
+A scope that lets a token change things (upload, publish, delete) is
+registered with `default=False`. Then a token gets it only when its creator
+ticks it on the form or names it in the request, never because nobody chose.
+The argument is newer than the registry, so a feature that also has to run
+with an older apikeys catches the `TypeError` and registers the scope
+without it.
 
 What a product hands out is decided at request time by two settings.
 
 | Setting                  | Empty means            | A list means                               |
 |--------------------------|------------------------|--------------------------------------------|
 | `APIKEYS_SCOPES`         | every registered scope | only the registered scopes it names        |
-| `APIKEYS_DEFAULT_SCOPES` | every offered scope    | what a caller gets when it does not choose |
+| `APIKEYS_DEFAULT_SCOPES` | every offered scope registered as a default | what a caller gets when it does not choose |
+
+A product that offers write scopes should set `APIKEYS_DEFAULT_SCOPES` to
+the read scopes its clients need. Left empty, the default comes from how
+each feature registered its scopes, and a feature that is older than the
+`default` argument registers every scope as a default, write scopes too.
+A scope the setting names is a default even when it was registered with
+`default=False`, so the product has the last word.
 
 ```toml
 # A product whose tokens are for its own API, not for the command line
@@ -57,6 +84,9 @@ What a product hands out is decided at request time by two settings.
 APIKEYS_SCOPES = ["read_reports", "write_reports"]
 APIKEYS_DEFAULT_SCOPES = ["read_reports"]
 ```
+
+When no offered scope is a default, a caller that does not choose is
+refused with `400` and asked to name the scopes the token needs.
 
 The token form, `POST /api/v1/auth/tokens` and `ApiTokenService.mint` all
 read them, so they always agree. A scope that is not offered is dropped from
@@ -202,7 +232,7 @@ the same session, in the same transaction. See `signals.py`.
 | `APIKEYS_THROTTLE_MAX_KEYS`    | 10000   | Counters one worker keeps while auth's table is missing |
 | `APIKEYS_MAX_BODY_BYTES`       | 8192    | Largest body the token endpoints read |
 | `APIKEYS_SCOPES`               | `[]`    | Registered scopes the product offers, empty for all |
-| `APIKEYS_DEFAULT_SCOPES`       | `[]`    | Scopes granted when none are asked for, empty for all offered |
+| `APIKEYS_DEFAULT_SCOPES`       | `[]`    | Scopes granted when none are asked for, empty for every offered default |
 | `APIKEYS_HEADER_ALIASES`       | `[]`    | Extra headers that carry the raw token |
 
 All of them have working defaults, so the feature needs no `.env` entry.

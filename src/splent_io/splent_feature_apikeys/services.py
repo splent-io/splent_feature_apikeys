@@ -77,8 +77,18 @@ class ApiTokenService(BaseService):
         ``scopes`` of None grants the product's defaults. Otherwise only the
         scopes the product offers are kept, so what a token can do is decided
         by the configuration of the app answering, never by the caller alone.
+        A product may have no default at all (every scope it offers was
+        registered with ``default=False``), and then the caller has to ask.
         """
-        granted = default_scopes() if scopes is None else clean_scopes(scopes)
+        if scopes is None:
+            granted = default_scopes()
+            if not granted:
+                raise ValueError(
+                    "No scope was requested and this product grants none by "
+                    "default. Ask for the scopes the token needs."
+                )
+        else:
+            granted = clean_scopes(scopes)
         if not granted:
             raise ValueError("No known scope was requested")
         if len(",".join(granted)) > MAX_SCOPES_LENGTH:

@@ -91,8 +91,10 @@ APIKEYS_MAX_BODY_BYTES = 8192
 # offers every registered scope; a list offers only the scopes named.
 APIKEYS_SCOPES = []
 # What a token gets when its creator does not choose, and what the token form
-# ticks. Empty grants every offered scope; a name that is not offered is
-# never granted.
+# ticks. Empty grants every offered scope that was registered as a default
+# (register_api_scope(..., default=False) opts a scope out); a name that is
+# not offered is never granted. A product that offers write scopes should
+# list its read scopes here.
 APIKEYS_DEFAULT_SCOPES = []
 # Extra request headers that carry the raw token, besides
 # Authorization: Bearer, for clients built for another convention, for
