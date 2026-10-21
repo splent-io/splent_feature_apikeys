@@ -28,6 +28,9 @@ def _register_builtin_scopes():
     by listing what it does offer in APIKEYS_SCOPES.
     """
     register_api_scope("read_spl", _l("Read product lines from the command line"))
+    # write_spl lets a token publish, and still stays a default: the
+    # marketplace's command-line clients ask for a token without naming its
+    # scopes (splent login) and then publish with it (spl:publish).
     register_api_scope("write_spl", _l("Publish product lines and their releases"))
 
 

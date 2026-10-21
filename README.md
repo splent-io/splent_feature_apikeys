@@ -60,9 +60,25 @@ Registering a name again replaces its label, order and default.
 A scope that lets a token change things (upload, publish, delete) is
 registered with `default=False`. Then a token gets it only when its creator
 ticks it on the form or names it in the request, never because nobody chose.
-The argument is newer than the registry, so a feature that also has to run
-with an older apikeys catches the `TypeError` and registers the scope
-without it.
+
+The registry and `default=` arrive in the same release, so an apikeys that
+has `register_api_scope` takes the argument. A feature that also has to run
+with an older apikeys only guards the import, catching `ImportError` and
+`AttributeError`, and registers nothing when the registry is missing.
+
+```python
+def init_feature(app):
+    try:
+        from splent_io.splent_feature_apikeys.scopes import register_api_scope
+    except (ImportError, AttributeError):
+        # An apikeys older than its scope registry: say so and register
+        # nothing, so the product still starts.
+        logger.warning("apikeys has no scope registry")
+        return
+    register_api_scope(
+        "write_reports", _l("Publish and withdraw reports"), default=False
+    )
+```
 
 What a product hands out is decided at request time by two settings.
 
@@ -73,8 +89,8 @@ What a product hands out is decided at request time by two settings.
 
 A product that offers write scopes should set `APIKEYS_DEFAULT_SCOPES` to
 the read scopes its clients need. Left empty, the default comes from how
-each feature registered its scopes, and a feature that is older than the
-`default` argument registers every scope as a default, write scopes too.
+each feature registered its scopes, and a write scope registered without
+`default=False` is a default like any other.
 A scope the setting names is a default even when it was registered with
 `default=False`, so the product has the last word.
 
@@ -189,8 +205,9 @@ that, never with "wrong password".
 
 ## Pages
 
-- `/developer/tokens` — the owner's tokens, by prefix, with a revoke button.
-- `/developer/tokens/new` — create one; the plaintext is shown once.
+- `/developer/tokens` lists the owner's tokens, by prefix, with a revoke
+  button.
+- `/developer/tokens/new` creates one and shows its plaintext once.
 
 A link appears in the authenticated sidebar
 (`layout.authenticated_sidebar` hook).
