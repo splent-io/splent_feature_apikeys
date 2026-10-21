@@ -13,6 +13,9 @@ license-files = ["COPYING", "COPYING.LESSER"]
 dependencies = [
     # models.py stores and compares UTC timestamps with pytz.
     "pytz>=2024.1",
+    # The sidebar entry calls render_template_hooks, which the framework has
+    # had since 1.15.0.
+    "splent_framework>=1.15.0",
 ]
 
 [tool.setuptools]
