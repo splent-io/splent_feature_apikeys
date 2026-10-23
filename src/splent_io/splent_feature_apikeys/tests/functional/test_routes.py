@@ -205,7 +205,15 @@ def test_a_success_clears_the_failure_history(test_client, developer, password):
 
 
 def _resolves(app, typed):
+    """Whether the spelling reaches the account, the way auth's login looks
+    it up: by the canonical address from auth 1.22, under the column's
+    collation before it (which took accents for the plain letter)."""
+    from splent_io.splent_feature_auth.repositories import UserRepository
+
     with app.app_context():
+        repo = UserRepository()
+        if hasattr(repo, "find_by_email"):
+            return repo.find_by_email(typed) is not None
         return User.query.filter_by(email=typed).first() is not None
 
 
@@ -215,9 +223,9 @@ def _resolves(app, typed):
 def test_another_spelling_of_the_address_meets_the_same_budget(
     test_client, developer, password, variant
 ):
-    """MariaDB compares addresses ignoring accents and width, so a spelling
-    like "d\u00e9veloper@example.com" reaches the same account. It must not
-    bring a fresh budget with it."""
+    """A spelling that reaches the same account (full width; accents too
+    while auth compared under MariaDB's collation) must not bring a fresh
+    budget with it."""
     if not _resolves(test_client.application, variant):
         pytest.skip("this database compares addresses exactly")
     for _ in range(5):
