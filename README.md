@@ -209,15 +209,35 @@ that, never with "wrong password".
   button.
 - `/developer/tokens/new` creates one and shows its plaintext once.
 
-A link appears in the authenticated sidebar
-(`layout.authenticated_sidebar` hook).
+The pages extend `shell('app')`, so they follow `SPLENT_SHELL_APP`.
+
+## Menus
+
+The feature declares two entries in the framework's menu registry, and an
+application shell that draws `menu_sections()` shows them to every
+signed-in account.
+
+| Key | Section | Order | Opens | Current on |
+|---|---|---|---|---|
+| `apikeys` | `developer` | 20 | `apikeys.index` | Every screen of the blueprint (`apikeys.`) |
+| `apikeys_new` | `developer` | 30 | `apikeys.new` | The new token screen, the longer match |
+
+A product hides or reorders them by key in `[tool.splent.layout.menu]`.
+Another feature puts its developer link in the same section with its own
+`register_menu_item(..., section="developer")`.
+
+For one minor, a link also appears in the authenticated sidebar
+(`layout.authenticated_sidebar` hook), for the shells that draw that slot.
+A shell draws the registry or the slots, never both. The next minor drops
+the hook and the slot below.
 
 ## Developer links
 
 Right after that link the sidebar entry opens the slot
 `apikeys.sidebar.developer`, so other features can put their developer
 links next to the tokens. Each one renders its own sidebar item, and an
-empty slot renders nothing.
+empty slot renders nothing. A shell that draws the menu registry does not
+draw this slot.
 
 ```python
 from flask import render_template

@@ -1,5 +1,6 @@
 from flask_babel import lazy_gettext as _l
 from splent_framework.blueprints.base_blueprint import create_blueprint
+from splent_framework.nav.menu_registry import register_menu_item
 from splent_framework.services.service_locator import register_service
 
 from splent_io.splent_feature_apikeys.scopes import register_api_scope
@@ -17,6 +18,36 @@ def init_feature(app):
     configure_from_app(app)
     _exempt_token_api_from_csrf(app)
     _register_builtin_scopes()
+    _register_menus()
+
+
+def _register_menus():
+    """The tokens, in the Developer section of the application shell's
+    sidebar.
+
+    A shell that draws the menu registry shows them. The sidebar hook in
+    hooks.py, with the apikeys.sidebar.developer slot it opens, stays for
+    one minor, for the shells that still draw slots, and a shell draws one
+    or the other, never both. The list matches every screen of the
+    blueprint, and New API token, a longer match, wins on its own.
+    """
+    register_menu_item(
+        "apikeys",
+        _l("API tokens"),
+        endpoint="apikeys.index",
+        icon="key",
+        section="developer",
+        order=20,
+        match="apikeys.",
+    )
+    register_menu_item(
+        "apikeys_new",
+        _l("New API token"),
+        endpoint="apikeys.new",
+        icon="plus-circle",
+        section="developer",
+        order=30,
+    )
 
 
 def _register_builtin_scopes():
