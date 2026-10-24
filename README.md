@@ -20,6 +20,8 @@ are checked through the `AuthenticationService` that auth already registers.
 | `prefix`       | First 15 characters of the plaintext, indexed, safe to show |
 | `scopes`       | Comma separated scope names                                |
 | `created_at`, `expires_at`, `revoked_at`, `last_used_at` | lifecycle |
+| `revoked_reason` | Who or what revoked it (`models.REVOKED_*`), or NULL     |
+| `expiry_notice_days` | The expiry notice threshold its owner was last mailed |
 
 A plaintext token looks like `splent_<64 hex characters>`. The `splent_`
 label makes a leaked token greppable; the prefix makes verification a single
@@ -124,13 +126,25 @@ row, plaintext = api_token_service.mint(user, "laptop", ["write_spl"], ttl_days=
 api_token_service.verify(plaintext)       # row, or None if unknown/revoked/expired
 api_token_service.find(plaintext)         # row whatever its state, to explain a refusal
 api_token_service.revoke(row.id, user)    # only the owner can revoke
+api_token_service.revoke_all(user)        # every token of the account, how many
+api_token_service.count_usable(user)      # neither revoked nor expired
 api_token_service.touch(row)              # last_used_at, at most once every 5 minutes
 api_token_service.authenticate(email, password)  # (user, None) or (None, reason)
 api_token_service.header_aliases()        # extra headers a token is read from
+api_token_service.notify_expiring()       # the expiry notices (commands.py)
+api_token_service.purge()                 # the dead tokens past retention
+api_token_service.import_token(user_id, key, name=..., scopes=[...])  # a key from elsewhere
 ```
 
 `mint` returns the plaintext once. Nothing else in the product can ever
 produce it again.
+
+`ttl_days` left out gives `APIKEYS_DEFAULT_TTL_DAYS`, and a life is at
+most `APIKEYS_MAX_TTL_DAYS`. `None`, said explicitly, is a token that
+never expires, which only a product with `APIKEYS_ALLOW_NO_EXPIRY` issues;
+anywhere else `mint` raises `ValueError`. An account that already holds
+`APIKEYS_MAX_ACTIVE_TOKENS` usable tokens gets `TooManyTokens`, a
+`ValueError` with the `limit`.
 
 A scope that writes (`scopes.scope_writes`, and a name no feature registered
 counts as one) is only granted to an account that may act sensitively
@@ -195,8 +209,17 @@ curl https://<product>/api/v1/auth/whoami \
      -H "Authorization: Bearer splent_..."
 ```
 
-Omitting `ttl_days` gives the product default; sending it as `null` gives a
-token that never expires.
+Omitting `ttl_days` gives the product default. Sending it as `null` gives a
+token that never expires where the product allows it
+(`APIKEYS_ALLOW_NO_EXPIRY`), and `400 invalid_request` anywhere else, as
+does a life longer than `APIKEYS_MAX_TTL_DAYS`. An account that already
+holds `APIKEYS_MAX_ACTIVE_TOKENS` usable tokens is answered `409` with
+`{"code": "too_many_tokens", "limit": ..., "tokens_url": ...}`.
+
+A revoked token is refused with `403`, the code `token_revoked` and a
+`reason`: `owner`, `admin`, `password_changed`, `account_disabled`, one of
+the `import_*` codes for a key carried over already revoked, or `null` for
+one revoked before reasons were kept.
 
 Failed credential attempts are throttled, and a refusal is a `429` with a
 `Retry-After` header and the code `rate_limited`. Three budgets are counted.
@@ -222,8 +245,15 @@ that, never with "wrong password".
 ## Pages
 
 - `/developer/tokens` lists the owner's tokens, by prefix, with a revoke
-  button.
-- `/developer/tokens/new` creates one and shows its plaintext once.
+  button, why each revoked one was revoked, and "Revoke all", a POST to
+  `/developer/tokens/revoke-all` with the form's CSRF token that asks
+  first.
+- `/developer/tokens/new` creates one and shows its plaintext once. The
+  life is required, from 1 to `APIKEYS_MAX_TTL_DAYS` days, and may be left
+  empty only where the product issues tokens that never expire.
+- `/admin/tokens`, for administrators (`role_required("admin")`), finds an
+  account by its address, lists its tokens and revokes them all
+  (`/admin/tokens/<user_id>/revoke-all`, CSRF and a confirmation too).
 
 The pages extend `shell('app')`, so they follow `SPLENT_SHELL_APP`.
 
@@ -237,6 +267,7 @@ signed-in account.
 |---|---|---|---|---|
 | `apikeys` | `developer` | 20 | `apikeys.index` | Every screen of the blueprint (`apikeys.`) |
 | `apikeys_new` | `developer` | 30 | `apikeys.new` | The new token screen, the longer match |
+| `apikeys_admin` | `admin` | 40 | `apikeys.admin_tokens` | The administrators' page (`apikeys.admin_`), shown to administrators only |
 
 A product hides or reorders them by key in `[tool.splent.layout.menu]`.
 Another feature puts its developer link in the same section with its own
@@ -273,11 +304,98 @@ deleted, whoever deletes it (the accounts screen, the admin panel's generic
 CRUD, the terminal), and this feature deletes that account's tokens through
 the same session, in the same transaction. See `signals.py`.
 
+## Lifecycle
+
+### A new password, an account switched off
+
+A token outlives neither the password it was issued under nor the account
+being switched off. auth sends no signal for either, so `signals.py`
+listens on the database session for the two facts as auth's `User` records
+them, the way auth announces deletions: the password hash replaced on an
+account that had a password of its own, and `disabled_at` going from
+nothing to a time. Every way in counts (a reset link, My account, the
+accounts screen, the admin panel's generic CRUD, the terminal), and the
+tokens are revoked in the same transaction, with the reason. Switching the
+account on again brings none back. A first password set by an account a
+provider opened, a new address and "sign out everywhere" revoke nothing.
+`APIKEYS_REVOKE_ON` says which of the two facts the product acts on. A bulk
+`UPDATE` past the session is not seen.
+
+auth has no notion of a service account, so the account a machine client
+uses (a marketplace, a CI) loses its tokens like any other when its
+password is reset or it is switched off. Coordinate either with whoever
+runs that client, or leave the fact out of `APIKEYS_REVOKE_ON`.
+
+### Expiry notices and the purge
+
+```bash
+splent feature:apikeys notify-expiring   # mail the owners of tokens about to expire
+splent feature:apikeys purge             # delete what is dead past retention
+splent feature:apikeys revoke-all EMAIL  # every token of an account, for an operator
+```
+
+`notify-expiring` mails each owner one message listing the tokens that
+reached a threshold of `APIKEYS_EXPIRY_NOTICE_DAYS` (30 and 7 days before
+the expiry), through the product's `MailService`, with a link to the token
+page. A token is told about once per threshold, and only about the most
+urgent one it has reached, so a missed run never sends two notices at once.
+Each notice is claimed in the database before the mail goes, so two runs at
+once never send it twice, and given back when the mail could not go, for
+the next run. An account that is not active is not told. Without a
+`MailService` nothing is sent or claimed. Outside a request the link is
+built from `SERVER_NAME` and `PREFERRED_URL_SCHEME` in the environment.
+
+`purge` deletes the tokens revoked, or expired, more than
+`APIKEYS_PURGE_AFTER_DAYS` ago. Until then a client presenting one is told
+it was revoked or expired; afterwards it is an unknown token.
+
+Neither runs by itself. Schedule them on the host, as the user the app runs
+as: the notices once a day, so no threshold is missed by more than a day,
+and the purge once a week:
+
+```
+40 3 * * * docker exec -u splent <product>_web_deploy splent feature:apikeys notify-expiring
+50 3 * * 0 docker exec -u splent <product>_web_deploy splent feature:apikeys purge
+```
+
+Both exit with 0 when there is nothing to do.
+
+### Keys carried over from another system
+
+`import_token` stores a key another system issued so it keeps working: its
+sha256 and its first 15 characters, whatever it looks like, so uvlhub 2's
+64 hexadecimal keys are found like a `splent_` token, Bearer or a header
+alias. It keeps the id (`token_id`) and the scopes as given, falls back from
+`created_at` to `last_used_at` and then to `now` (the migration's T0), and
+expires `ttl_days` after `now` (or at `expires_at`). It stores the key
+already revoked, with its reason, when it has no scope, when it was never
+used and was created more than `never_used_grace_days` before `now`, and
+when it was last used more than `unused_days` before `now`:
+
+```python
+api_token_service.import_token(
+    key.user_id, key.key,
+    name="uvlhub 2 key", scopes=translated, token_id=key.id,
+    created_at=key.created_at, last_used_at=key.last_used_at,
+    ttl_days=90 if writes else 365, now=T0,
+    never_used_grace_days=30, unused_days=365, commit=False,
+)
+```
+
+A row written past the service the way the migration plan's SQL writes it
+(`SHA2(key, 256)`, `LEFT(key, 15)`) is found all the same.
+
 ## Configuration
 
 | Variable                       | Default | Meaning                          |
 |--------------------------------|---------|----------------------------------|
 | `APIKEYS_DEFAULT_TTL_DAYS`     | 90      | Life of a token when none is asked |
+| `APIKEYS_MAX_TTL_DAYS`         | 365     | Longest life a token may be given, not below the default |
+| `APIKEYS_ALLOW_NO_EXPIRY`      | false   | Whether a token may be issued that never expires |
+| `APIKEYS_EXPIRY_NOTICE_DAYS`   | `[30, 7]` | Days before the expiry the owner is mailed, once each |
+| `APIKEYS_MAX_ACTIVE_TOKENS`    | 50      | Usable tokens per account, 0 for no cap |
+| `APIKEYS_PURGE_AFTER_DAYS`     | 90      | Days a revoked or expired token is kept |
+| `APIKEYS_REVOKE_ON`            | `["password_changed", "account_disabled"]` | What happening to an account revokes its tokens |
 | `APIKEYS_MAX_LOGIN_ATTEMPTS`   | 5       | Failed attempts per address and account in a window |
 | `APIKEYS_MAX_ACCOUNT_ATTEMPTS` | 20      | Failed attempts per account from every address in a window |
 | `APIKEYS_MAX_ADDRESS_ATTEMPTS` | 200     | Failed attempts per address against every account in a window |
@@ -289,6 +407,7 @@ the same session, in the same transaction. See `signals.py`.
 | `APIKEYS_HEADER_ALIASES`       | `[]`    | Extra headers that carry the raw token |
 
 All of them have working defaults, so the feature needs no `.env` entry.
+A default life longer than the longest one stops the start.
 
 ## Install
 

@@ -43,24 +43,30 @@ category = "security"
 tags = ["api", "tokens", "authentication", "developer"]
 
 [tool.splent.contract.provides]
-routes     = ["/api/v1/auth/tokens", "/api/v1/auth/tokens/current", "/api/v1/auth/whoami", "/developer/tokens", "/developer/tokens/<int:token_id>/revoke", "/developer/tokens/new"]
+routes     = ["/admin/tokens", "/admin/tokens/<int:user_id>/revoke-all", "/api/v1/auth/tokens", "/api/v1/auth/tokens/current", "/api/v1/auth/whoami", "/developer/tokens", "/developer/tokens/<int:token_id>/revoke", "/developer/tokens/new", "/developer/tokens/revoke-all"]
 blueprints = ["apikeys_bp"]
 models     = ["ApiToken"]
-commands   = []
+commands   = ["notify-expiring", "purge", "revoke-all"]
 hooks      = ["layout.authenticated_sidebar"]
 services   = ["ApiTokenService"]
 signals    = []
 translations = ["es"]
 docker     = []
 
+[tool.splent.contract.provides.commands_help]
+notify-expiring = { usage = "", help = "Mail the owners of tokens about to expire (APIKEYS_EXPIRY_NOTICE_DAYS)." }
+purge = { usage = "", help = "Remove the tokens revoked or expired more than APIKEYS_PURGE_AFTER_DAYS ago." }
+revoke-all = { usage = "EMAIL", help = "Revoke every token of ANY account, by email." }
+
 [tool.splent.contract.requires]
 features = ["auth>=1.23.0"]
-env_vars = ["APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS"]
+features_optional = ["mail"]
+env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["ApiTokenService"]
-templates = ["apikeys/created.html", "apikeys/index.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
+templates = ["apikeys/admin.html", "apikeys/created.html", "apikeys/index.html", "apikeys/macros.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
 models    = ["ApiToken"]
 hooks     = ["apikeys.sidebar.developer", "layout.authenticated_sidebar"]
 routes    = true
