@@ -18,6 +18,8 @@ from flask import (
 from flask_babel import gettext as _
 from flask_login import current_user, login_required
 
+from splent_io.splent_feature_auth.decorators import confirm_email_first
+from splent_io.splent_feature_auth.tokens import keep_token_private
 from splent_io.splent_feature_apikeys import apikeys_bp
 from splent_io.splent_feature_apikeys.decorators import (
     CODE_ACCOUNT_INACTIVE,
@@ -26,7 +28,17 @@ from splent_io.splent_feature_apikeys.decorators import (
 )
 from splent_io.splent_feature_apikeys.forms import ApiTokenForm, RevokeTokenForm
 from splent_io.splent_feature_apikeys.models import as_utc
-from splent_io.splent_feature_apikeys.services import ACCOUNT_INACTIVE
+from splent_io.splent_feature_apikeys.scopes import (
+    default_scopes,
+    scope_choices,
+    scope_writes,
+    writing_scopes,
+)
+from splent_io.splent_feature_apikeys.services import (
+    ACCOUNT_INACTIVE,
+    EmailUnconfirmed,
+    may_write,
+)
 from splent_io.splent_feature_apikeys.throttle import (
     account_identity,
     account_throttle,
@@ -44,6 +56,9 @@ CODE_INVALID_REQUEST = "invalid_request"
 CODE_INVALID_CREDENTIALS = "invalid_credentials"
 CODE_RATE_LIMITED = "rate_limited"
 CODE_BODY_TOO_LARGE = "body_too_large"
+# The account has to confirm its address before it is granted a scope that
+# writes (auth's decorators.CODE_EMAIL_UNCONFIRMED, the same string).
+CODE_EMAIL_UNCONFIRMED = "email_unconfirmed"
 
 #: Longest request body the token endpoint will look at. It carries an e-mail,
 #: a password, a label and a number, so this is generous by two orders of
@@ -248,6 +263,24 @@ def api_create_token():
             _requested_scopes(payload.get("scopes")),
             _requested_ttl_days(payload),
         )
+    except EmailUnconfirmed as exc:
+        # The right password, so this is no guess: the account is asked to
+        # confirm its address on the site, and may still ask for scopes
+        # that only read.
+        return jsonify(
+            {
+                **error_payload(
+                    CODE_EMAIL_UNCONFIRMED,
+                    _(
+                        "Confirm your email address on the site before creating "
+                        "a token that can write ({scopes}). A token that only "
+                        "reads can be created meanwhile."
+                    ).format(scopes=", ".join(exc.scopes)),
+                ),
+                "scopes": exc.scopes,
+                "confirm_url": url_for("auth.confirm_email", _external=True),
+            }
+        ), 403
     except ValueError as exc:
         return jsonify(error_payload(CODE_INVALID_REQUEST, str(exc))), 400
 
@@ -296,28 +329,56 @@ def index():
     )
 
 
+@apikeys_bp.after_request
+def _keep_the_new_token_to_this_page(response):
+    """The page that shows a new token sends it nowhere else: no Referer,
+    no copy in a cache, and no script of another site to read it (auth's
+    keep_token_private). Only a page that minted one."""
+    if request.endpoint == "apikeys.new" and g.get("apikeys_minted"):
+        keep_token_private(response)
+    return response
+
+
 @apikeys_bp.route("/developer/tokens/new", methods=["GET", "POST"])
 @login_required
 def new():
     form = ApiTokenForm()
+    writes_allowed = may_write(current_user)
     if request.method == "GET":
         form.ttl_days.data = _default_ttl_days()
+        if not writes_allowed:
+            # An account that has to confirm its address first starts from
+            # the defaults that only read.
+            form.scopes.data = [s for s in default_scopes() if not scope_writes(s)]
 
     if form.validate_on_submit():
+        if not writes_allowed and writing_scopes(form.scopes.data):
+            return confirm_email_first(next_url=url_for("apikeys.new"))
         try:
             api_token, plaintext = api_token_service.mint(
                 current_user, form.name.data, form.scopes.data, form.ttl_days.data
             )
         except ValueError as exc:
             flash(str(exc), "danger")
-            return render_template("apikeys/new.html", form=form)
+            return _new_page(form, writes_allowed)
         # Rendered rather than redirected: the plaintext exists only in this
         # response and must not travel through a flash or the query string.
+        g.apikeys_minted = True
         return render_template(
             "apikeys/created.html", api_token=api_token, plaintext=plaintext
         )
 
-    return render_template("apikeys/new.html", form=form)
+    return _new_page(form, writes_allowed)
+
+
+def _new_page(form, writes_allowed: bool):
+    """The form, saying which scopes wait for a confirmed address."""
+    offered = [name for name, _label in scope_choices()]
+    return render_template(
+        "apikeys/new.html",
+        form=form,
+        waiting_scopes=set() if writes_allowed else set(writing_scopes(offered)),
+    )
 
 
 @apikeys_bp.route("/developer/tokens/<int:token_id>/revoke", methods=["POST"])

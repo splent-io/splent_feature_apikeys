@@ -18,6 +18,14 @@ It is offered like any other, but a caller only gets it by asking for it::
 
     register_api_scope("write_reports", _l("Publish reports"), default=False)
 
+Such a scope also counts as one that writes (``writes``, which follows
+``default`` unless said), and only an account that may act sensitively
+(auth's ``User.may_act_sensitively``: one carried over from an older site
+confirms its address first) is granted one. A scope that writes and is
+still a default says so::
+
+    register_api_scope("write_spl", _l("Publish"), writes=True)
+
 What a product offers is then decided at request time, from two settings:
 
 - ``APIKEYS_SCOPES`` narrows the registered scopes to the ones the product
@@ -59,6 +67,7 @@ class ApiScope(NamedTuple):
     order: int
     seq: int
     default: bool = True
+    writes: bool = False
 
 
 _scopes: dict[str, ApiScope] = {}
@@ -69,7 +78,12 @@ _warned: set[tuple[str, tuple[str, ...]]] = set()
 
 
 def register_api_scope(
-    name: str, label=None, order: int = 100, *, default: bool = True
+    name: str,
+    label=None,
+    order: int = 100,
+    *,
+    default: bool = True,
+    writes: bool | None = None,
 ) -> None:
     """Declare a scope a token can be granted.
 
@@ -87,6 +101,10 @@ def register_api_scope(
             product leaves APIKEYS_DEFAULT_SCOPES empty (default True). Pass
             False for a scope that lets a token change things, so a token
             only gets it when someone asks for it.
+        writes: whether it lets a token change things (write, publish), so
+            only an account whose address is confirmed is granted it. None,
+            the default, takes it from ``default``: a scope that is not a
+            default writes.
 
     Raises:
         ValueError: when the name is empty or would break the stored list.
@@ -103,7 +121,8 @@ def register_api_scope(
         )
     known = _scopes.get(name)
     seq = known.seq if known is not None else next(_sequence)
-    _scopes[name] = ApiScope(name, label, order, seq, bool(default))
+    writes = not default if writes is None else bool(writes)
+    _scopes[name] = ApiScope(name, label, order, seq, bool(default), writes)
 
 
 def registered_scopes() -> list[str]:
@@ -111,6 +130,18 @@ def registered_scopes() -> list[str]:
     return [
         scope.name for scope in sorted(_scopes.values(), key=lambda s: (s.order, s.seq))
     ]
+
+
+def scope_writes(name: str) -> bool:
+    """Whether the scope lets a token change things. A name no feature
+    registered is taken to write, so nothing unknown slips through."""
+    scope = _scopes.get(name)
+    return True if scope is None else scope.writes
+
+
+def writing_scopes(scopes) -> list[str]:
+    """The ones of ``scopes`` that write, in the order given."""
+    return [name for name in scopes or () if scope_writes(name)]
 
 
 def scope_label(name: str):

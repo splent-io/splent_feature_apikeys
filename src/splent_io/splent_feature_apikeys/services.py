@@ -18,6 +18,7 @@ from splent_io.splent_feature_apikeys.repositories import ApiTokenRepository
 from splent_io.splent_feature_apikeys.scopes import (
     clean_scopes,
     default_scopes,
+    writing_scopes,
 )
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
@@ -51,6 +52,26 @@ ACCOUNT_INACTIVE = "inactive_account"
 authentication_service = service_proxy("AuthenticationService")
 
 
+class EmailUnconfirmed(ValueError):
+    """A token that writes was asked for by an account that has to confirm
+    its address first (auth's User.may_act_sensitively), such as one carried
+    over from an older site. ``scopes`` names the ones that write."""
+
+    def __init__(self, scopes):
+        self.scopes = list(scopes)
+        super().__init__(
+            "Confirm your email address before creating a token that can "
+            "write: " + ", ".join(self.scopes)
+        )
+
+
+def may_write(user) -> bool:
+    """Whether ``user`` may be granted a scope that writes. An auth older
+    than may_act_sensitively has no account that may not."""
+    check = getattr(user, "may_act_sensitively", None)
+    return True if check is None else bool(check())
+
+
 def hash_token(token: str) -> str:
     """The only representation of a token that is ever persisted."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -79,6 +100,12 @@ class ApiTokenService(BaseService):
         by the configuration of the app answering, never by the caller alone.
         A product may have no default at all (every scope it offers was
         registered with ``default=False``), and then the caller has to ask.
+
+        A scope that writes (scopes.scope_writes) is only granted to an
+        account that may act sensitively: anyone else gets EmailUnconfirmed,
+        a ValueError, and no token. The tokens an account already holds keep
+        working whatever its address, since the API checks a token's scopes,
+        not its owner.
         """
         if scopes is None:
             granted = default_scopes()
@@ -91,6 +118,9 @@ class ApiTokenService(BaseService):
             granted = clean_scopes(scopes)
         if not granted:
             raise ValueError("No known scope was requested")
+        writing = writing_scopes(granted)
+        if writing and not may_write(user):
+            raise EmailUnconfirmed(writing)
         if len(",".join(granted)) > MAX_SCOPES_LENGTH:
             raise ValueError(
                 f"The scopes requested take more than {MAX_SCOPES_LENGTH} "

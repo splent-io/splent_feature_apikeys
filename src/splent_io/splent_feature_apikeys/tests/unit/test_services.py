@@ -260,3 +260,22 @@ def test_revoke_stamps_the_row():
     assert service.revoke(5, MagicMock(id=1)) is True
     assert service.repository.update.call_args.args[0] == 5
     assert service.repository.update.call_args.kwargs["revoked_at"] is not None
+
+
+# ── An account that has to confirm its address first ─────────────────────────
+
+
+def test_mint_grants_no_scope_that_writes_to_an_unconfirmed_account():
+    from splent_io.splent_feature_apikeys.services import EmailUnconfirmed
+
+    service = make_service()
+    user = MagicMock(id=7)
+    user.may_act_sensitively.return_value = False
+
+    with pytest.raises(EmailUnconfirmed) as refused:
+        service.mint(user, "laptop", ["read_spl", "write_spl"], 30)
+
+    assert refused.value.scopes == ["write_spl"]
+    service.repository.create.assert_not_called()
+    service.mint(user, "laptop", ["read_spl"], 30)
+    service.repository.create.assert_called_once()

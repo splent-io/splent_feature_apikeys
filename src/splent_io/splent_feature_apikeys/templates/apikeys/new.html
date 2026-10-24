@@ -39,6 +39,9 @@
                             <label class="form-check-label" for="{{ option.id }}">
                                 {{ option.label.text }}
                                 <code class="ms-1 small">{{ option.data }}</code>
+                                {% if option.data in waiting_scopes %}
+                                    <span class="form-text d-block" data-waits-for-confirmation>{{ _('Needs a confirmed email address.') }}</span>
+                                {% endif %}
                             </label>
                         </div>
                     {% endfor %}

@@ -46,7 +46,7 @@ This feature registers `read_spl` and `write_spl` itself, the scopes of the
 SPLENT command line.
 
 ```python
-register_api_scope(name, label=None, order=100, *, default=True)
+register_api_scope(name, label=None, order=100, *, default=True, writes=None)
 ```
 
 | Argument  | What it does |
@@ -54,8 +54,9 @@ register_api_scope(name, label=None, order=100, *, default=True)
 | `label`   | What the token form shows beside the checkbox. Pass a lazy string. Without one the form shows the name |
 | `order`   | Lower orders are listed first. Equal orders keep the order of registration |
 | `default` | `False` keeps the scope out of what a caller gets without choosing, while it is still offered |
+| `writes`  | Whether it lets a token change things. `None` takes it from `default`: a scope that is no default writes. `write_spl` stays a default and says `writes=True` |
 
-Registering a name again replaces its label, order and default.
+Registering a name again replaces its label, order, default and writes.
 
 A scope that lets a token change things (upload, publish, delete) is
 registered with `default=False`. Then a token gets it only when its creator
@@ -130,6 +131,21 @@ api_token_service.header_aliases()        # extra headers a token is read from
 
 `mint` returns the plaintext once. Nothing else in the product can ever
 produce it again.
+
+A scope that writes (`scopes.scope_writes`, and a name no feature registered
+counts as one) is only granted to an account that may act sensitively
+(auth's `User.may_act_sensitively`): one carried over from an older site
+confirms its address first. `mint` raises `EmailUnconfirmed`, a
+`ValueError` naming the scopes, for anyone else. The token endpoint answers
+it with `403` and `{"code": "email_unconfirmed", "scopes": [...],
+"confirm_url": ...}`, and the token form starts such an account from the
+defaults that only read, marks the scopes that wait, and sends it to
+confirm its address if it ticks one. Tokens the account already holds keep
+working whatever they may do: `require_token` checks a token's scopes, not
+its owner's address.
+
+The page that shows a new token sends no Referer, is not cached and runs no
+script of another site (auth's `keep_token_private`).
 
 ## Guarding a route
 

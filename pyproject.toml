@@ -54,7 +54,7 @@ translations = ["es"]
 docker     = []
 
 [tool.splent.contract.requires]
-features = ["auth"]
+features = ["auth>=1.23.0"]
 env_vars = ["APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS"]
 signals  = ["user-deleting"]
 

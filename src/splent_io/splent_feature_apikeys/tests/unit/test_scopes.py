@@ -19,6 +19,8 @@ from splent_io.splent_feature_apikeys.scopes import (
     registered_scopes,
     scope_choices,
     scope_label,
+    scope_writes,
+    writing_scopes,
 )
 from splent_io.splent_feature_apikeys.services import (
     MAX_SCOPES_LENGTH,
@@ -305,3 +307,33 @@ def test_a_misconfigured_setting_is_logged_once(test_app, monkeypatch, caplog):
     warnings = [r for r in caplog.records if "phantom" in r.getMessage()]
     assert len(warnings) == 1
     assert "APIKEYS_SCOPES" in warnings[0].getMessage()
+
+
+# ── Which scopes write ───────────────────────────────────────────────────────
+
+
+def test_a_scope_that_is_no_default_writes(isolated_scopes):
+    register_api_scope("read_reports", "Read")
+    register_api_scope("write_reports", "Publish", default=False)
+
+    assert scope_writes("read_reports") is False
+    assert scope_writes("write_reports") is True
+
+
+def test_a_default_scope_can_say_it_writes(isolated_scopes):
+    register_api_scope("publish_reports", "Publish", writes=True)
+
+    assert scope_writes("publish_reports") is True
+
+
+def test_the_command_line_s_publishing_scope_writes():
+    assert scope_writes("write_spl") is True
+    assert scope_writes("read_spl") is False
+
+
+def test_an_unknown_scope_is_taken_to_write():
+    assert scope_writes("nobody_registered_this") is True
+    assert writing_scopes(["read_spl", "nobody_registered_this", "write_spl"]) == [
+        "nobody_registered_this",
+        "write_spl",
+    ]

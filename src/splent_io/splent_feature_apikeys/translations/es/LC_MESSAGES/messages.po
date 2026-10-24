@@ -242,3 +242,15 @@ msgstr "Copiado"
 #, python-format
 msgid "Revoke %(name)s? Anything that uses it stops working at once."
 msgstr "¿Revocar %(name)s? Lo que lo use dejará de funcionar en ese momento."
+
+#, python-brace-format
+msgid ""
+"Confirm your email address on the site before creating a token that can "
+"write ({scopes}). A token that only reads can be created meanwhile."
+msgstr ""
+"Confirma tu dirección de correo en el sitio antes de crear un token que "
+"pueda escribir ({scopes}). Mientras tanto puedes crear un token que solo "
+"lea."
+
+msgid "Needs a confirmed email address."
+msgstr "Necesita una dirección de correo confirmada."

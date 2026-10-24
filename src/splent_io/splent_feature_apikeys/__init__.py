@@ -61,8 +61,11 @@ def _register_builtin_scopes():
     register_api_scope("read_spl", _l("Read product lines from the command line"))
     # write_spl lets a token publish, and still stays a default: the
     # marketplace's command-line clients ask for a token without naming its
-    # scopes (splent login) and then publish with it (spl:publish).
-    register_api_scope("write_spl", _l("Publish product lines and their releases"))
+    # scopes (splent login) and then publish with it (spl:publish). It
+    # writes all the same, so only a confirmed address is granted it.
+    register_api_scope(
+        "write_spl", _l("Publish product lines and their releases"), writes=True
+    )
 
 
 def _exempt_token_api_from_csrf(app):
