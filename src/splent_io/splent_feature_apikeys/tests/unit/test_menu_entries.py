@@ -34,6 +34,14 @@ def test_the_sidebar_entries(registered):
             "plus-circle",
             ("apikeys.new",),
         ),
+        (
+            "apikeys_admin",
+            "admin",
+            40,
+            "apikeys.admin_tokens",
+            "key",
+            ("apikeys.admin_",),
+        ),
     ]
 
 

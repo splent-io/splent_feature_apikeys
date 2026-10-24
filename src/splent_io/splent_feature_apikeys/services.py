@@ -2,10 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
+import os
 import secrets
+from datetime import timedelta
+from typing import NamedTuple
+
+from flask import current_app, url_for
+from flask_babel import gettext as _
 
 from splent_io.splent_feature_apikeys.models import (
     PREFIX_LENGTH,
+    REVOKED_BY_OWNER,
+    REVOKED_IMPORT_NEVER_USED,
+    REVOKED_IMPORT_NO_SCOPES,
+    REVOKED_IMPORT_UNUSED,
     TOKEN_BYTES,
     TOKEN_LABEL,
     ApiToken,
@@ -21,7 +32,9 @@ from splent_io.splent_feature_apikeys.scopes import (
     writing_scopes,
 )
 from splent_framework.services.BaseService import BaseService
-from splent_framework.services.service_locator import service_proxy
+from splent_framework.services.service_locator import get_all_services, service_proxy
+
+logger = logging.getLogger(__name__)
 
 # What a token can be granted lives in scopes.py. The features that guard
 # routes register their scopes there and the product narrows them with
@@ -32,8 +45,13 @@ from splent_framework.services.service_locator import service_proxy
 # than one row can hold gets a clear refusal instead of a database error.
 MAX_SCOPES_LENGTH = 256
 
-# Longest life a token may be given, in days.
+# Longest life a token may be given, in days, whatever the product says:
+# APIKEYS_MAX_TTL_DAYS can only lower it.
 MAX_TTL_DAYS = 365
+
+# What a token issued without a life of its own gets, when nothing in the
+# app's settings says (APIKEYS_DEFAULT_TTL_DAYS).
+DEFAULT_TTL_DAYS = 90
 
 # Matches the width of ApiToken.name, so an over long label is a clear 400
 # instead of a database error.
@@ -65,6 +83,129 @@ class EmailUnconfirmed(ValueError):
         )
 
 
+class TooManyTokens(ValueError):
+    """The account already holds as many usable tokens as the product
+    allows (APIKEYS_MAX_ACTIVE_TOKENS), which ``limit`` says."""
+
+    def __init__(self, limit: int):
+        self.limit = int(limit)
+        super().__init__(
+            f"This account already holds {self.limit} active tokens, the most "
+            "it may. Revoke one it no longer uses and ask again."
+        )
+
+
+class _ProductDefault:
+    def __repr__(self):
+        return "PRODUCT_DEFAULT"
+
+
+#: The life mint() and import_token() give a token when the caller names
+#: none: the product's APIKEYS_DEFAULT_TTL_DAYS. None, said explicitly, is a
+#: token that never expires, which only a product that allows it issues.
+PRODUCT_DEFAULT = _ProductDefault()
+
+
+# ── How long a token lives, and what ends it ─────────────────────────
+#
+# Read on every call, like the scopes, so the token form, the JSON endpoint
+# and mint() always agree with the configuration of the app answering.
+
+
+def _setting(key: str, default):
+    return current_app.config.get(key, default)
+
+
+def default_ttl_days() -> int:
+    """The life of a token whose caller names none (APIKEYS_DEFAULT_TTL_DAYS)."""
+    return int(_setting("APIKEYS_DEFAULT_TTL_DAYS", DEFAULT_TTL_DAYS))
+
+
+def max_ttl_days() -> int:
+    """The longest life a token may be given: APIKEYS_MAX_TTL_DAYS, which
+    can lower MAX_TTL_DAYS but never raise it."""
+    return max(
+        1, min(int(_setting("APIKEYS_MAX_TTL_DAYS", MAX_TTL_DAYS)), MAX_TTL_DAYS)
+    )
+
+
+def no_expiry_allowed() -> bool:
+    """Whether this product issues tokens that never expire
+    (APIKEYS_ALLOW_NO_EXPIRY). Off unless it says so."""
+    value = _setting("APIKEYS_ALLOW_NO_EXPIRY", False)
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def token_life(ttl_days=PRODUCT_DEFAULT) -> int | None:
+    """The life in days a token asked for with ``ttl_days`` gets, or None
+    for one that never expires. Raises ValueError, with a message for the
+    developer who asked, for a life this product does not give."""
+    if ttl_days is PRODUCT_DEFAULT:
+        ttl_days = default_ttl_days()
+    longest = max_ttl_days()
+    if ttl_days is None:
+        if no_expiry_allowed():
+            return None
+        raise ValueError(
+            f"Every token here expires. Ask for a life of 1 to {longest} days."
+        )
+    ttl_days = int(ttl_days)
+    if ttl_days < 1 or ttl_days > longest:
+        raise ValueError(f"Time to live must be between 1 and {longest} days")
+    return ttl_days
+
+
+def check_token_lives(app) -> None:
+    """Stop the start when the default life is longer than the longest one:
+    every token asked for without a life would be refused."""
+    with app.app_context():
+        default, longest = default_ttl_days(), max_ttl_days()
+    if default > longest:
+        raise RuntimeError(
+            f"APIKEYS_DEFAULT_TTL_DAYS is {default}, longer than "
+            f"APIKEYS_MAX_TTL_DAYS ({longest}). Lower the first or raise the "
+            "second."
+        )
+
+
+def max_active_tokens() -> int:
+    """Usable tokens one account may hold (APIKEYS_MAX_ACTIVE_TOKENS), 0
+    for no cap."""
+    return max(0, int(_setting("APIKEYS_MAX_ACTIVE_TOKENS", 50)))
+
+
+def notice_thresholds() -> list[int]:
+    """The days before an expiry its owner is told about, most urgent
+    first (APIKEYS_EXPIRY_NOTICE_DAYS). Anything that is not a positive
+    whole number is left out."""
+    value = _setting("APIKEYS_EXPIRY_NOTICE_DAYS", [30, 7]) or []
+    if isinstance(value, str):
+        value = value.split(",")
+    days = set()
+    for item in value:
+        try:
+            item = int(str(item).strip())
+        except ValueError:
+            continue
+        if item > 0:
+            days.add(item)
+    return sorted(days)
+
+
+def purge_after_days() -> int:
+    """Days a revoked or expired token is kept (APIKEYS_PURGE_AFTER_DAYS)."""
+    return max(1, int(_setting("APIKEYS_PURGE_AFTER_DAYS", 90)))
+
+
+class ExpiryNotices(NamedTuple):
+    """What one run of notify_expiring sent: mails, and the tokens in them."""
+
+    mails: int
+    tokens: int
+
+
 def may_write(user) -> bool:
     """Whether ``user`` may be granted a scope that writes. An auth older
     than may_act_sensitively has no account that may not."""
@@ -88,7 +229,7 @@ class ApiTokenService(BaseService):
         user,
         name: str,
         scopes=None,
-        ttl_days: int | None = None,
+        ttl_days=PRODUCT_DEFAULT,
     ) -> tuple[ApiToken, str]:
         """Create a token and return the row plus its plaintext.
 
@@ -106,6 +247,13 @@ class ApiTokenService(BaseService):
         a ValueError, and no token. The tokens an account already holds keep
         working whatever its address, since the API checks a token's scopes,
         not its owner.
+
+        ``ttl_days`` left out gives the product's default life, and a life
+        is at most APIKEYS_MAX_TTL_DAYS days. None, said explicitly, is a
+        token that never expires, and only a product that allows those
+        (APIKEYS_ALLOW_NO_EXPIRY) issues one: anywhere else it is a
+        ValueError. An account that already holds APIKEYS_MAX_ACTIVE_TOKENS
+        usable tokens gets TooManyTokens, a ValueError too.
         """
         if scopes is None:
             granted = default_scopes()
@@ -131,12 +279,12 @@ class ApiTokenService(BaseService):
         if len(name) > MAX_NAME_LENGTH:
             raise ValueError(f"Name must be at most {MAX_NAME_LENGTH} characters")
 
-        if ttl_days is not None:
-            ttl_days = int(ttl_days)
-            if ttl_days < 1 or ttl_days > MAX_TTL_DAYS:
-                raise ValueError(
-                    f"Time to live must be between 1 and {MAX_TTL_DAYS} days"
-                )
+        ttl_days = token_life(ttl_days)
+
+        # Last, so a request that is wrong in itself hears about that first.
+        limit = max_active_tokens()
+        if limit and self.repository.count_usable_for_user(user.id, utcnow()) >= limit:
+            raise TooManyTokens(limit)
 
         token = f"{TOKEN_LABEL}_{secrets.token_hex(TOKEN_BYTES)}"
         api_token = self.repository.create(
@@ -148,6 +296,109 @@ class ApiTokenService(BaseService):
             expires_at=expiry_from_ttl(ttl_days),
         )
         return api_token, token
+
+    def import_token(
+        self,
+        user_id: int,
+        key: str,
+        *,
+        name: str,
+        scopes,
+        created_at=None,
+        last_used_at=None,
+        expires_at=None,
+        ttl_days=PRODUCT_DEFAULT,
+        token_id: int | None = None,
+        now=None,
+        never_used_grace_days: int | None = None,
+        unused_days: int | None = None,
+        commit: bool = True,
+    ) -> ApiToken:
+        """Carry over a key another system issued, so it keeps working here.
+
+        For a migration (uvlhub 2's ``api_keys``, decision D12). Only the
+        digest and the first PREFIX_LENGTH characters are stored, as for a
+        token minted here, whatever the key looks like: a 64 hexadecimal
+        key with no ``splent_`` label is found by its prefix all the same.
+
+        ``scopes`` are kept as given, already translated by the caller, and
+        not narrowed to what the product offers: a token keeps the scopes it
+        was issued with. ``created_at`` falls back to ``last_used_at``, then
+        to ``now`` (the migration's T0, the present when left out). The key
+        expires at ``expires_at``, or ``ttl_days`` after ``now`` (the
+        product's default when left out, and never longer than the longest
+        life a token may be given here). ``token_id`` keeps the key's id.
+
+        It is stored already revoked, at ``now`` and with its reason, when
+        it has no scope (REVOKED_IMPORT_NO_SCOPES); when it was never used
+        and was created more than ``never_used_grace_days`` before ``now``
+        (REVOKED_IMPORT_NEVER_USED), so a key made a moment ago survives;
+        and when it was last used more than ``unused_days`` before ``now``
+        (REVOKED_IMPORT_UNUSED). A rule whose number is left out does not
+        apply. A key carried over revoked is still found, so its holder is
+        told it was revoked rather than that it never existed, until the
+        purge removes it.
+
+        The account is not asked anything: no cap, no confirmed address. The
+        caller vouches for what it carries over. Raises ValueError for an
+        empty key, a scope name a token cannot store, or a name or a list of
+        scopes longer than its column.
+        """
+        if not key:
+            raise ValueError("A key to import is required")
+        names = []
+        for scope in scopes or ():
+            scope = str(scope)
+            if not scope or "," in scope or any(c.isspace() for c in scope):
+                raise ValueError(f"A scope name is one word with no comma: {scope!r}")
+            if scope not in names:
+                names.append(scope)
+        if len(",".join(names)) > MAX_SCOPES_LENGTH:
+            raise ValueError(
+                f"The scopes take more than {MAX_SCOPES_LENGTH} characters"
+            )
+        name = str(name or "").strip() or "token"
+        if len(name) > MAX_NAME_LENGTH:
+            raise ValueError(f"Name must be at most {MAX_NAME_LENGTH} characters")
+
+        now = as_utc(now) or utcnow()
+        last_used_at = as_utc(last_used_at)
+        created_at = as_utc(created_at) or last_used_at or now
+        if expires_at is None:
+            life = token_life(ttl_days)
+            expires_at = None if life is None else now + timedelta(days=life)
+
+        reason = None
+        if not names:
+            reason = REVOKED_IMPORT_NO_SCOPES
+        elif (
+            never_used_grace_days is not None
+            and last_used_at is None
+            and created_at < now - timedelta(days=never_used_grace_days)
+        ):
+            reason = REVOKED_IMPORT_NEVER_USED
+        elif (
+            unused_days is not None
+            and last_used_at is not None
+            and last_used_at < now - timedelta(days=unused_days)
+        ):
+            reason = REVOKED_IMPORT_UNUSED
+
+        fields = {
+            "user_id": user_id,
+            "name": name,
+            "token_hash": hash_token(key),
+            "prefix": key[:PREFIX_LENGTH],
+            "scopes": ",".join(names),
+            "created_at": created_at,
+            "expires_at": as_utc(expires_at),
+            "last_used_at": last_used_at,
+            "revoked_at": now if reason else None,
+            "revoked_reason": reason,
+        }
+        if token_id is not None:
+            fields["id"] = int(token_id)
+        return self.repository.create(commit=commit, **fields)
 
     # ── Verification ─────────────────────────────────────────────────
 
@@ -180,7 +431,7 @@ class ApiTokenService(BaseService):
     def list_for_user(self, user) -> list[ApiToken]:
         return self.repository.list_for_user(user.id)
 
-    def revoke(self, token_id, user) -> bool:
+    def revoke(self, token_id, user, reason: str = REVOKED_BY_OWNER) -> bool:
         """Revoke one of the user's own tokens. False if it is not theirs."""
         try:
             token_id = int(token_id)
@@ -189,8 +440,24 @@ class ApiTokenService(BaseService):
         api_token = self.repository.get_for_user(token_id, user.id)
         if api_token is None or api_token.is_revoked:
             return False
-        self.repository.update(api_token.id, revoked_at=utcnow())
+        self.repository.update(api_token.id, revoked_at=utcnow(), revoked_reason=reason)
         return True
+
+    def revoke_all(self, user, reason: str = REVOKED_BY_OWNER) -> int:
+        """Revoke every token of ``user`` that is not revoked yet, the
+        expired ones too, and say how many. ``reason`` is REVOKED_BY_OWNER,
+        or REVOKED_BY_ADMIN when an administrator does it."""
+        now = utcnow()
+        tokens = self.repository.list_unrevoked_for_user(user.id)
+        for api_token in tokens:
+            api_token.revoked_at = now
+            api_token.revoked_reason = reason
+        self.repository.session.commit()
+        return len(tokens)
+
+    def count_usable(self, user) -> int:
+        """Tokens of ``user`` that are neither revoked nor expired."""
+        return self.repository.count_usable_for_user(user.id, utcnow())
 
     def touch(self, api_token: ApiToken) -> ApiToken:
         """Record that the token was used, at most once per throttle window."""
@@ -202,6 +469,75 @@ class ApiTokenService(BaseService):
         ):
             return api_token
         return self.repository.update(api_token.id, last_used_at=now) or api_token
+
+    # ── Expiry notices and the purge ─────────────────────────────────
+    #
+    # Both run from the terminal (commands.py), on the schedule the product
+    # gives them, never from a request.
+
+    def notify_expiring(self, now=None) -> ExpiryNotices:
+        """Mail each owner whose tokens reach a threshold of
+        APIKEYS_EXPIRY_NOTICE_DAYS, one mail per owner listing them.
+
+        A token is told about once per threshold, and only about the most
+        urgent one it has reached: a run missed for a week tells a token
+        that is now five days from its expiry about seven days, not thirty
+        as well. Each notice is claimed in the database before the mail
+        goes, so two runs at once never send it twice, and given back when
+        the mail could not go, for the next run. An account that is not
+        active is not told: its tokens are refused anyway.
+        """
+        thresholds = notice_thresholds()
+        if not thresholds:
+            return ExpiryNotices(0, 0)
+        if "MailService" not in get_all_services(current_app):
+            logger.warning("apikeys: no MailService, so no expiry notice was sent")
+            return ExpiryNotices(0, 0)
+        now = as_utc(now) or utcnow()
+
+        due: dict[int, list] = {}
+        horizon = now + timedelta(days=thresholds[-1])
+        for api_token in self.repository.list_expiring(now, horizon):
+            left = as_utc(api_token.expires_at) - now
+            threshold = next(t for t in thresholds if left <= timedelta(days=t))
+            told = api_token.expiry_notice_days
+            if told is not None and told <= threshold:
+                continue
+            owner = api_token.user
+            if owner is None or not owner.active or not owner.email:
+                continue
+            due.setdefault(owner.id, []).append((api_token, threshold, told))
+
+        mails = tokens = 0
+        session = self.repository.session
+        for entries in due.values():
+            claimed = [
+                entry
+                for entry in entries
+                if self.repository.claim_notice(entry[0].id, entry[1])
+            ]
+            session.commit()
+            if not claimed:
+                continue
+            owner = claimed[0][0].user
+            if _mail(owner.email, *_expiry_notice([entry[0] for entry in claimed])):
+                mails += 1
+                tokens += len(claimed)
+                continue
+            for api_token, threshold, told in claimed:
+                self.repository.release_notice(api_token.id, threshold, told)
+            session.commit()
+        return ExpiryNotices(mails, tokens)
+
+    def purge(self, now=None) -> int:
+        """Delete the tokens revoked, or expired, more than
+        APIKEYS_PURGE_AFTER_DAYS ago, and say how many. Until then a client
+        that presents one is told it was revoked or expired; afterwards it
+        is an unknown token."""
+        before = (as_utc(now) or utcnow()) - timedelta(days=purge_after_days())
+        removed = self.repository.delete_dead_before(before)
+        self.repository.session.commit()
+        return removed
 
     # ── How a token is presented ─────────────────────────────────────
 
@@ -239,3 +575,69 @@ class ApiTokenService(BaseService):
         if pending is not None and pending.check_password(password):
             return None, ACCOUNT_INACTIVE
         return None, CREDENTIALS_INVALID
+
+
+# ── The expiry notice ────────────────────────────────────────────────
+
+
+def _mail(to: str, subject: str, body: str) -> bool:
+    """Send through the product's MailService. A mail that cannot go is
+    logged and answered False, never raised."""
+    try:
+        return bool(service_proxy("MailService").send(to, subject, body))
+    except Exception:
+        logger.exception("apikeys: could not send an expiry notice")
+        return False
+
+
+def _tokens_page_url() -> str:
+    """The token page, absolute. The command that mails runs outside any
+    request, so without SERVER_NAME in the app's settings the host comes
+    from the environment, as the deployment names it, and Flask's routing
+    is never bound to it."""
+    try:
+        return url_for("apikeys.index", _external=True)
+    except RuntimeError:
+        config = current_app.config
+        scheme = (
+            os.getenv("PREFERRED_URL_SCHEME")
+            or config.get("PREFERRED_URL_SCHEME")
+            or "http"
+        )
+        server = os.getenv("SERVER_NAME") or "localhost"
+        adapter = current_app.url_map.bind(
+            server,
+            url_scheme=scheme,
+            script_name=config.get("APPLICATION_ROOT") or "/",
+        )
+        return adapter.build("apikeys.index", force_external=True)
+
+
+def _expiry_notice(tokens) -> tuple[str, str]:
+    """Subject and body of the mail that lists ``tokens`` about to expire."""
+    lines = [
+        _(
+            "These API tokens of your account expire soon. Whatever uses them "
+            "stops working then:"
+        ),
+        "",
+    ]
+    for api_token in tokens:
+        when = as_utc(api_token.expires_at).strftime("%Y-%m-%d %H:%M UTC")
+        lines.append(
+            _(
+                "- %(name)s (%(prefix)s...), on %(when)s",
+                name=api_token.name,
+                prefix=api_token.prefix,
+                when=when,
+            )
+        )
+    lines += [
+        "",
+        _(
+            "A token cannot be renewed. Create a new one before then and put "
+            "it where the old one is used:"
+        ),
+        _tokens_page_url(),
+    ]
+    return _("Your API tokens expire soon"), "\n".join(lines)

@@ -6,6 +6,7 @@ product authenticates with the resulting Bearer token.
 """
 
 from flask import (
+    abort,
     current_app,
     flash,
     g,
@@ -19,6 +20,8 @@ from flask_babel import gettext as _
 from flask_login import current_user, login_required
 
 from splent_io.splent_feature_auth.decorators import confirm_email_first
+from splent_io.splent_feature_auth.models import User
+from splent_io.splent_feature_auth.repositories import UserRepository
 from splent_io.splent_feature_auth.tokens import keep_token_private
 from splent_io.splent_feature_apikeys import apikeys_bp
 from splent_io.splent_feature_apikeys.decorators import (
@@ -26,8 +29,12 @@ from splent_io.splent_feature_apikeys.decorators import (
     error_payload,
     require_token,
 )
-from splent_io.splent_feature_apikeys.forms import ApiTokenForm, RevokeTokenForm
-from splent_io.splent_feature_apikeys.models import as_utc
+from splent_io.splent_feature_apikeys.forms import (
+    ApiTokenForm,
+    RevokeAllTokensForm,
+    RevokeTokenForm,
+)
+from splent_io.splent_feature_apikeys.models import REVOKED_BY_ADMIN, as_utc
 from splent_io.splent_feature_apikeys.scopes import (
     default_scopes,
     scope_choices,
@@ -36,9 +43,15 @@ from splent_io.splent_feature_apikeys.scopes import (
 )
 from splent_io.splent_feature_apikeys.services import (
     ACCOUNT_INACTIVE,
+    PRODUCT_DEFAULT,
     EmailUnconfirmed,
+    TooManyTokens,
+    default_ttl_days,
+    max_ttl_days,
     may_write,
+    no_expiry_allowed,
 )
+from splent_framework.decorators.decorators import role_required
 from splent_io.splent_feature_apikeys.throttle import (
     account_identity,
     account_throttle,
@@ -59,6 +72,12 @@ CODE_BODY_TOO_LARGE = "body_too_large"
 # The account has to confirm its address before it is granted a scope that
 # writes (auth's decorators.CODE_EMAIL_UNCONFIRMED, the same string).
 CODE_EMAIL_UNCONFIRMED = "email_unconfirmed"
+# The account holds as many usable tokens as the product allows.
+CODE_TOO_MANY_TOKENS = "too_many_tokens"
+
+# Who may revoke every token of any account, from /admin/tokens. The same
+# administrators as auth's accounts screen.
+ADMIN_ROLES = ("admin",)
 
 #: Longest request body the token endpoint will look at. It carries an e-mail,
 #: a password, a label and a number, so this is generous by two orders of
@@ -71,10 +90,6 @@ MAX_BODY_BYTES = 8 * 1024
 #: octets; anything past that is not an address somebody is failing to log in
 #: with.
 MAX_EMAIL_LENGTH = 254
-
-
-def _default_ttl_days() -> int:
-    return current_app.config.get("APIKEYS_DEFAULT_TTL_DAYS", 90)
 
 
 def _max_body_bytes() -> int:
@@ -108,6 +123,7 @@ def _token_payload(api_token) -> dict:
         "expires_at": _iso(api_token.expires_at),
         "last_used_at": _iso(api_token.last_used_at),
         "revoked_at": _iso(api_token.revoked_at),
+        "revoked_reason": api_token.revoked_reason,
     }
 
 
@@ -123,9 +139,10 @@ def _requested_scopes(value):
 
 
 def _requested_ttl_days(payload):
-    """Absent means the product default, an explicit null means no expiry."""
+    """Absent means the product default, an explicit null means no expiry,
+    which mint() refuses where the product issues no such token."""
     if "ttl_days" not in payload:
-        return _default_ttl_days()
+        return PRODUCT_DEFAULT
     value = payload["ttl_days"]
     if value is None:
         return None
@@ -281,6 +298,22 @@ def api_create_token():
                 "confirm_url": url_for("auth.confirm_email", _external=True),
             }
         ), 403
+    except TooManyTokens as exc:
+        return jsonify(
+            {
+                **error_payload(
+                    CODE_TOO_MANY_TOKENS,
+                    _(
+                        "This account already holds %(limit)s active tokens, "
+                        "the most it may. Revoke one it no longer uses on the "
+                        "site and ask again.",
+                        limit=exc.limit,
+                    ),
+                ),
+                "limit": exc.limit,
+                "tokens_url": url_for("apikeys.index", _external=True),
+            }
+        ), 409
     except ValueError as exc:
         return jsonify(error_payload(CODE_INVALID_REQUEST, str(exc))), 400
 
@@ -322,10 +355,13 @@ def api_revoke_current_token():
 @apikeys_bp.route("/developer/tokens", methods=["GET"])
 @login_required
 def index():
+    tokens = api_token_service.list_for_user(current_user)
     return render_template(
         "apikeys/index.html",
-        tokens=api_token_service.list_for_user(current_user),
+        tokens=tokens,
         revoke_form=RevokeTokenForm(),
+        revoke_all_form=RevokeAllTokensForm(),
+        unrevoked=sum(1 for token in tokens if not token.is_revoked),
     )
 
 
@@ -345,7 +381,7 @@ def new():
     form = ApiTokenForm()
     writes_allowed = may_write(current_user)
     if request.method == "GET":
-        form.ttl_days.data = _default_ttl_days()
+        form.ttl_days.data = default_ttl_days()
         if not writes_allowed:
             # An account that has to confirm its address first starts from
             # the defaults that only read.
@@ -378,6 +414,8 @@ def _new_page(form, writes_allowed: bool):
         "apikeys/new.html",
         form=form,
         waiting_scopes=set() if writes_allowed else set(writing_scopes(offered)),
+        max_ttl_days=max_ttl_days(),
+        no_expiry_allowed=no_expiry_allowed(),
     )
 
 
@@ -395,3 +433,71 @@ def revoke(token_id):
             "danger",
         )
     return redirect(url_for("apikeys.index"))
+
+
+@apikeys_bp.route("/developer/tokens/revoke-all", methods=["POST"])
+@login_required
+def revoke_all():
+    """Every token of the signed in account, at once: a lost laptop, a
+    leaked script. The page asks first, and the CSRF token keeps another
+    site from asking for it."""
+    form = RevokeAllTokensForm()
+    if not form.validate_on_submit():
+        flash(_("The request could not be verified. Try again."), "danger")
+        return redirect(url_for("apikeys.index"))
+    revoked = api_token_service.revoke_all(current_user)
+    flash(
+        _("%(count)s token(s) revoked.", count=revoked),
+        "success" if revoked else "info",
+    )
+    return redirect(url_for("apikeys.index"))
+
+
+# =====================================================================
+# ADMIN — the tokens of any account
+# =====================================================================
+
+
+def _account_by_email(email: str):
+    """The account the address belongs to, compared as auth's login
+    compares it, or None."""
+    email = (email or "").strip()
+    return UserRepository().find_by_email(email) if email else None
+
+
+@apikeys_bp.route("/admin/tokens", methods=["GET"])
+@role_required(*ADMIN_ROLES)
+def admin_tokens():
+    """Find an account by its address and see its tokens, to revoke them
+    all. The plaintext is never here, as it is nowhere."""
+    email = request.args.get("email", "")
+    account = _account_by_email(email)
+    return render_template(
+        "apikeys/admin.html",
+        email=email.strip(),
+        account=account,
+        tokens=api_token_service.list_for_user(account) if account else [],
+        revoke_all_form=RevokeAllTokensForm(),
+    )
+
+
+@apikeys_bp.route("/admin/tokens/<int:user_id>/revoke-all", methods=["POST"])
+@role_required(*ADMIN_ROLES)
+def admin_revoke_all(user_id):
+    account = User.query.get(user_id)
+    if account is None:
+        abort(404)
+    form = RevokeAllTokensForm()
+    if not form.validate_on_submit():
+        flash(_("The request could not be verified. Try again."), "danger")
+    else:
+        revoked = api_token_service.revoke_all(account, reason=REVOKED_BY_ADMIN)
+        flash(
+            _(
+                "%(count)s token(s) of %(email)s revoked.",
+                count=revoked,
+                email=account.email,
+            ),
+            "success" if revoked else "info",
+        )
+    return redirect(url_for("apikeys.admin_tokens", email=account.email))

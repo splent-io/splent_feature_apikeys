@@ -73,14 +73,54 @@ def test_the_caller_can_name_the_token_and_choose_its_scopes(
     assert body["expires_at"] is not None
 
 
-def test_an_explicit_null_time_to_live_means_no_expiry(
+def test_an_explicit_null_time_to_live_is_refused_where_every_token_expires(
     test_client, developer, password
 ):
     response = test_client.post(
         TOKENS_URL,
         json={"email": developer.email, "password": password, "ttl_days": None},
     )
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "invalid_request"
+    with test_client.application.app_context():
+        assert db.session.query(ApiToken).count() == 0
+
+
+def test_an_explicit_null_time_to_live_means_no_expiry_where_the_product_allows_it(
+    test_client, developer, password, monkeypatch
+):
+    monkeypatch.setitem(test_client.application.config, "APIKEYS_ALLOW_NO_EXPIRY", True)
+    response = test_client.post(
+        TOKENS_URL,
+        json={"email": developer.email, "password": password, "ttl_days": None},
+    )
+    assert response.status_code == 201
     assert response.get_json()["expires_at"] is None
+
+
+def test_a_token_asked_for_without_a_life_gets_the_product_default(
+    test_client, developer, password
+):
+    from datetime import datetime, timedelta
+
+    response = test_client.post(
+        TOKENS_URL, json={"email": developer.email, "password": password}
+    )
+    expires_at = datetime.fromisoformat(response.get_json()["expires_at"])
+    created_at = datetime.fromisoformat(response.get_json()["created_at"])
+    assert timedelta(days=89) < expires_at - created_at <= timedelta(days=90, seconds=5)
+
+
+def test_a_life_longer_than_the_longest_is_a_bad_request(
+    test_client, developer, password, monkeypatch
+):
+    monkeypatch.setitem(test_client.application.config, "APIKEYS_MAX_TTL_DAYS", 30)
+    response = test_client.post(
+        TOKENS_URL,
+        json={"email": developer.email, "password": password, "ttl_days": 31},
+    )
+    assert response.status_code == 400
+    assert "between 1 and 30 days" in response.get_json()["error"]
 
 
 def test_an_unknown_scope_is_a_bad_request(test_client, developer, password):
@@ -370,6 +410,26 @@ def test_whoami_records_the_use(test_client, developer_token):
 def test_a_deactivated_owner_can_no_longer_use_their_token(
     test_client, developer, developer_token
 ):
+    """Switching the account off revokes its tokens (APIKEYS_REVOKE_ON), and
+    the refusal says what revoked them."""
+    with test_client.application.app_context():
+        from splent_io.splent_feature_auth.models import User
+
+        db.session.get(User, developer.id).active = False
+        db.session.commit()
+
+    response = test_client.get(WHOAMI_URL, headers=auth_header(developer_token))
+    assert response.status_code == 403
+    assert response.get_json()["code"] == "token_revoked"
+    assert response.get_json()["reason"] == "account_disabled"
+
+
+def test_a_product_that_keeps_the_tokens_of_a_switched_off_account_refuses_them(
+    test_client, developer, developer_token, monkeypatch
+):
+    monkeypatch.setitem(
+        test_client.application.config, "APIKEYS_REVOKE_ON", ["password_changed"]
+    )
     with test_client.application.app_context():
         from splent_io.splent_feature_auth.models import User
 
@@ -518,6 +578,8 @@ def test_revoking_asks_first_and_no_name_can_break_out(
 
     page = test_client.get("/developer/tokens").get_data(as_text=True)
     scripts = [html_module.unescape(m) for m in re.findall(r"onsubmit='([^']*)'", page)]
+    # One per token, besides the one of "Revoke all", which names none.
+    scripts = [script for script in scripts if "every token" not in script]
     assert len(scripts) == 1
     call = re.fullmatch(r"return confirm\((\".*\")\)", scripts[0])
     assert call, scripts[0]
@@ -597,6 +659,7 @@ def test_a_revoked_token_is_refused_with_a_code_that_says_so(
 
     assert response.status_code == 403
     assert response.get_json()["code"] == "token_revoked"
+    assert response.get_json()["reason"] == "owner"
 
 
 def test_an_expired_token_is_refused_with_a_code_that_says_so(

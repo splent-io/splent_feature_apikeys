@@ -1,4 +1,5 @@
 {% extends shell('app') %}
+{% from 'apikeys/macros.html' import token_state %}
 
 {% block title %}{{ _('API tokens') }}{% endblock %}
 
@@ -11,7 +12,16 @@
                 {{ _('Tokens let the splent command line act on your behalf. The token itself is shown once, when you create it, and is never stored here.') }}
             </p>
         </div>
-        <a class="btn btn-primary text-nowrap" href="{{ url_for('apikeys.new') }}">{{ _('New token') }}</a>
+        <div class="d-flex gap-2">
+            {% if unrevoked %}
+                <form method="post" action="{{ url_for('apikeys.revoke_all') }}"
+                      onsubmit='return confirm({{ _("Revoke every token of your account? Anything that uses one stops working at once.") | tojson }})'>
+                    {{ revoke_all_form.hidden_tag() }}
+                    <button type="submit" class="btn btn-outline-danger text-nowrap">{{ _('Revoke all') }}</button>
+                </form>
+            {% endif %}
+            <a class="btn btn-primary text-nowrap" href="{{ url_for('apikeys.new') }}">{{ _('New token') }}</a>
+        </div>
     </div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -66,15 +76,7 @@
                                     {{ _('Never') }}
                                 {% endif %}
                             </td>
-                            <td>
-                                {% if token.is_revoked %}
-                                    <span class="badge bg-secondary">{{ _('Revoked') }}</span>
-                                {% elif token.is_expired %}
-                                    <span class="badge bg-warning">{{ _('Expired') }}</span>
-                                {% else %}
-                                    <span class="badge bg-success">{{ _('Active') }}</span>
-                                {% endif %}
-                            </td>
+                            <td>{{ token_state(token) }}</td>
                             <td class="text-end text-nowrap sp-sticky-end">
                                 {% if not token.is_revoked %}
                                     {# The name is the developer's own text, so it reaches

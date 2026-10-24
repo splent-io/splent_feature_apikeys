@@ -62,3 +62,27 @@ def test_a_header_alias_is_a_header_name(declared):
     assert param.convert("X-API-Key") == ["X-API-Key"]
     with pytest.raises(schema.ParamError, match="got 'X-API-Key:'"):
         param.convert(["X-API-Key:"])
+
+
+def test_the_longest_life_is_capped_where_the_service_caps_it(declared):
+    """APIKEYS_MAX_TTL_DAYS can lower MAX_TTL_DAYS, never raise it."""
+    from splent_io.splent_feature_apikeys.services import MAX_TTL_DAYS
+
+    param = declared.params["APIKEYS_MAX_TTL_DAYS"]
+    assert (param.min, param.max) == (1, MAX_TTL_DAYS)
+
+
+def test_what_revokes_tokens_is_named_by_the_codes_the_tokens_keep(declared):
+    from splent_io.splent_feature_apikeys.signals import REVOKE_ON_DEFAULT
+
+    param = declared.params["APIKEYS_REVOKE_ON"]
+    assert set(param.choices) == set(REVOKE_ON_DEFAULT)
+    with pytest.raises(schema.ParamError):
+        param.convert(["email_changed"])
+
+
+def test_the_notice_thresholds_are_whole_days(declared):
+    param = declared.params["APIKEYS_EXPIRY_NOTICE_DAYS"]
+    assert param.convert("30,7") == [30, 7]
+    with pytest.raises(schema.ParamError):
+        param.convert(["soon"])

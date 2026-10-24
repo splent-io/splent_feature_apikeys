@@ -1,0 +1,24 @@
+{# What a token's state reads as, on the owner's list and on the
+   administrators' page. The reason is one of models.REVOKED_*, or none for
+   a token revoked before reasons were kept. #}
+
+{% macro revoked_reason(code) -%}
+    {%- if code == 'owner' -%}{{ _('by its owner') }}
+    {%- elif code == 'admin' -%}{{ _('by an administrator') }}
+    {%- elif code == 'password_changed' -%}{{ _('the password was changed') }}
+    {%- elif code == 'account_disabled' -%}{{ _('the account was switched off') }}
+    {%- elif code and code.startswith('import_') -%}{{ _('when it was carried over') }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro token_state(token) -%}
+    {% if token.is_revoked %}
+        <span class="badge bg-secondary">{{ _('Revoked') }}</span>
+        {% set why = revoked_reason(token.revoked_reason) %}
+        {% if why %}<span class="d-block small text-muted">{{ why }}</span>{% endif %}
+    {% elif token.is_expired %}
+        <span class="badge bg-warning">{{ _('Expired') }}</span>
+    {% else %}
+        <span class="badge bg-success">{{ _('Active') }}</span>
+    {% endif %}
+{%- endmacro %}

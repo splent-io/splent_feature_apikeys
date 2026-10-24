@@ -52,8 +52,14 @@
 
                 <div class="mb-3">
                     {{ form.ttl_days.label(class="form-label") }}
-                    {{ form.ttl_days(class="form-control") }}
-                    <div class="form-text">{{ form.ttl_days.description }}</div>
+                    {{ form.ttl_days(class="form-control", min=1, max=max_ttl_days, required=not no_expiry_allowed) }}
+                    <div class="form-text">
+                        {% if no_expiry_allowed %}
+                            {{ _('At most %(days)s days. Leave it empty for a token that never expires.', days=max_ttl_days) }}
+                        {% else %}
+                            {{ _('At most %(days)s days.', days=max_ttl_days) }}
+                        {% endif %}
+                    </div>
                     {% for error in form.ttl_days.errors %}
                         <div class="text-danger">{{ error }}</div>
                     {% endfor %}

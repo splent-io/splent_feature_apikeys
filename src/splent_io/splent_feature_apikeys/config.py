@@ -21,12 +21,47 @@ def _list(value: str) -> list[str]:
     return [item.strip() for item in (value or "").split(",") if item.strip()]
 
 
+def _flag(value: str) -> bool:
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _days(value: str) -> list[int]:
+    """A comma separated list of whole numbers of days."""
+    return [int(item) for item in _list(value)]
+
+
 def inject_config(app):
     app.config.update(
         {
             # Life given to a token when the caller does not ask for one.
             "APIKEYS_DEFAULT_TTL_DAYS": int(
                 os.getenv("APIKEYS_DEFAULT_TTL_DAYS", "90")
+            ),
+            # The longest life a token may be given, whoever asks.
+            "APIKEYS_MAX_TTL_DAYS": int(os.getenv("APIKEYS_MAX_TTL_DAYS", "365")),
+            # Whether a token may be issued that never expires. Off, every
+            # token has an expiry, on the form and on the API alike.
+            "APIKEYS_ALLOW_NO_EXPIRY": _flag(
+                os.getenv("APIKEYS_ALLOW_NO_EXPIRY", "false")
+            ),
+            # Days before the expiry the owner is mailed, once per threshold,
+            # by the notify-expiring command.
+            "APIKEYS_EXPIRY_NOTICE_DAYS": _days(
+                os.getenv("APIKEYS_EXPIRY_NOTICE_DAYS", "30,7")
+            ),
+            # Tokens one account may hold that are neither revoked nor
+            # expired. 0 turns the cap off.
+            "APIKEYS_MAX_ACTIVE_TOKENS": int(
+                os.getenv("APIKEYS_MAX_ACTIVE_TOKENS", "50")
+            ),
+            # Days a revoked or expired token is kept, so its holder is told
+            # why it stopped working, before the purge command removes it.
+            "APIKEYS_PURGE_AFTER_DAYS": int(
+                os.getenv("APIKEYS_PURGE_AFTER_DAYS", "90")
+            ),
+            # What happening to an account revokes its tokens.
+            "APIKEYS_REVOKE_ON": _list(
+                os.getenv("APIKEYS_REVOKE_ON", "password_changed,account_disabled")
             ),
             # Failed credential attempts allowed per caller and window.
             "APIKEYS_MAX_LOGIN_ATTEMPTS": int(

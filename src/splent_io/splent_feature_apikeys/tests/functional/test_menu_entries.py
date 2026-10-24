@@ -53,3 +53,20 @@ def test_no_developer_section_for_a_visitor(test_app, test_client):
         keys = [s["key"] for s in menu_sections()]
 
     assert "developer" not in keys
+
+
+def _keys_of(test_app, user_id, section):
+    with test_app.test_request_context("/"):
+        login_user(db.session.get(User, user_id))
+        sections = {s["key"]: s["entries"] for s in menu_sections()}
+    return [e["key"] for e in sections.get(section, [])]
+
+
+def test_the_administrators_page_is_in_the_admin_section_for_them_alone(
+    test_app, developer
+):
+    assert "apikeys_admin" not in _keys_of(test_app, developer.id, "admin")
+    with test_app.app_context():
+        db.session.get(User, developer.id).role = "admin"
+        db.session.commit()
+    assert "apikeys_admin" in _keys_of(test_app, developer.id, "admin")

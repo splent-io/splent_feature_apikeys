@@ -70,6 +70,27 @@ routes    = true
 [tool.splent.config]
 # How long a key issued without an explicit expiry is good for.
 APIKEYS_DEFAULT_TTL_DAYS = 90
+# The longest life a token may be given, on the form and on the API.
+APIKEYS_MAX_TTL_DAYS = 365
+# Every token expires. A product whose clients need tokens that never do
+# allows them here, and then an empty life on the form, or "ttl_days": null
+# on the API, issues one.
+APIKEYS_ALLOW_NO_EXPIRY = false
+# The owner is mailed this many days before a token expires, once for each
+# threshold, by `splent feature:apikeys notify-expiring`, which the product
+# schedules (README, Lifecycle). Empty mails nothing.
+APIKEYS_EXPIRY_NOTICE_DAYS = [30, 7]
+# Tokens one account may hold that are neither revoked nor expired. A token
+# asked for past it is refused until the owner revokes one. 0 turns it off.
+APIKEYS_MAX_ACTIVE_TOKENS = 50
+# Days a revoked or expired token is kept, so a client that presents it is
+# told why it stopped working, before `splent feature:apikeys purge` removes
+# it.
+APIKEYS_PURGE_AFTER_DAYS = 90
+# What happening to an account revokes its tokens: a new password (a reset
+# link, My account, an administrator, the terminal) and the account being
+# switched off. Deleting an account always deletes its tokens.
+APIKEYS_REVOKE_ON = ["password_changed", "account_disabled"]
 # Rate limiting on the exchange endpoint, which takes a password. The first
 # limit counts one address against one account, the second one account from
 # every address, so a single guesser and a pool of addresses are both
@@ -114,6 +135,12 @@ APIKEYS_HEADER_ALIASES = []
 # changes it is drift. A MAX budget of 0 turns that check off.
 [tool.splent.config_schema]
 APIKEYS_DEFAULT_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "Days a key issued without an explicit expiry is good for." }
+APIKEYS_MAX_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "The longest life a token may be given, in days. Not below APIKEYS_DEFAULT_TTL_DAYS." }
+APIKEYS_ALLOW_NO_EXPIRY = { type = "bool", bind = "derivation", help = "Whether a token may be issued that never expires." }
+APIKEYS_EXPIRY_NOTICE_DAYS = { type = "list", items = "int", bind = "derivation", help = "Days before a token expires its owner is mailed, once per threshold. Empty mails nothing." }
+APIKEYS_MAX_ACTIVE_TOKENS = { type = "int", min = 0, bind = "derivation", help = "Tokens one account may hold that are neither revoked nor expired. 0 turns the cap off." }
+APIKEYS_PURGE_AFTER_DAYS = { type = "int", min = 1, bind = "deploy", help = "Days a revoked or expired token is kept before the purge command removes it." }
+APIKEYS_REVOKE_ON = { type = "list", choices = ["password_changed", "account_disabled"], bind = "derivation", help = "What happening to an account revokes its tokens." }
 APIKEYS_MAX_LOGIN_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed from one address against one account in a window." }
 APIKEYS_LOGIN_WINDOW_SECONDS = { type = "int", min = 1, bind = "deploy", help = "The window the three budgets are counted over, in seconds." }
 APIKEYS_MAX_ACCOUNT_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed against one account from every address together." }

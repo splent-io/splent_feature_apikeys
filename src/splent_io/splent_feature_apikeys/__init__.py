@@ -4,18 +4,26 @@ from splent_framework.nav.menu_registry import register_menu_item
 from splent_framework.services.service_locator import register_service
 
 from splent_io.splent_feature_apikeys.scopes import register_api_scope
-from splent_io.splent_feature_apikeys.services import ApiTokenService
+from splent_io.splent_feature_apikeys.services import (
+    ApiTokenService,
+    check_token_lives,
+)
 
 apikeys_bp = create_blueprint(__name__)
 
 
 def init_feature(app):
+    from splent_io.splent_feature_apikeys import signals
     from splent_io.splent_feature_apikeys.throttle import configure_from_app
 
     register_service(app, "ApiTokenService", ApiTokenService)
     # config.inject_config has already run, so the throttle picks up the
-    # product's budget instead of the module defaults.
+    # product's budget instead of the module defaults, and the lives are
+    # the product's.
     configure_from_app(app)
+    check_token_lives(app)
+    # A new password and an account switched off revoke its tokens.
+    signals.install()
     _exempt_token_api_from_csrf(app)
     _register_builtin_scopes()
     _register_menus()
@@ -30,6 +38,9 @@ def _register_menus():
     one minor, for the shells that still draw slots, and a shell draws one
     or the other, never both. The list matches every screen of the
     blueprint, and New API token, a longer match, wins on its own.
+
+    Administrators also get the page where they revoke every token of an
+    account, in the admin section.
     """
     register_menu_item(
         "apikeys",
@@ -47,6 +58,17 @@ def _register_menus():
         icon="plus-circle",
         section="developer",
         order=30,
+    )
+    # No roles: the entry takes the ones role_required asks for on the page,
+    # so only administrators see it.
+    register_menu_item(
+        "apikeys_admin",
+        _l("API tokens"),
+        endpoint="apikeys.admin_tokens",
+        icon="key",
+        section="admin",
+        order=40,
+        match="apikeys.admin_",
     )
 
 

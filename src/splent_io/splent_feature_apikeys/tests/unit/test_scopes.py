@@ -33,6 +33,7 @@ pytestmark = pytest.mark.usefixtures("app_ctx")
 def make_service():
     service = ApiTokenService()
     service.repository = MagicMock()
+    service.repository.count_usable_for_user.return_value = 0
     return service
 
 

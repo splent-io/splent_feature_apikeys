@@ -76,18 +76,24 @@ def bearer_token() -> str | None:
     return None
 
 
-def _refusal(token: str) -> tuple[str, str]:
-    """Why a token that failed verification failed, as (code, message).
+def _refusal(token: str) -> dict:
+    """Why a token that failed verification failed, as the refusal's body.
 
     The caller is holding the token, so naming the reason leaks nothing and
-    saves them guessing whether to revoke, renew or re authenticate.
+    saves them guessing whether to revoke, renew or re authenticate. A
+    revoked token also says what revoked it (``reason``, one of the
+    models.REVOKED_* codes, or None when nobody recorded it): a client that
+    stops working because its owner changed the password is told so.
     """
     known = api_token_service.find(token)
     if known is None:
-        return CODE_INVALID_TOKEN, _("Invalid API token")
+        return error_payload(CODE_INVALID_TOKEN, _("Invalid API token"))
     if known.is_revoked:
-        return CODE_TOKEN_REVOKED, _("This API token has been revoked")
-    return CODE_TOKEN_EXPIRED, _("This API token has expired")
+        return {
+            **error_payload(CODE_TOKEN_REVOKED, _("This API token has been revoked")),
+            "reason": known.revoked_reason,
+        }
+    return error_payload(CODE_TOKEN_EXPIRED, _("This API token has expired"))
 
 
 def resolve_token(required_scope=None):
@@ -110,8 +116,7 @@ def resolve_token(required_scope=None):
 
     api_token = api_token_service.verify(token)
     if api_token is None:
-        code, message = _refusal(token)
-        return None, (jsonify(error_payload(code, message)), 403)
+        return None, (jsonify(_refusal(token)), 403)
 
     owner = api_token.user
     if owner is None or not owner.active:

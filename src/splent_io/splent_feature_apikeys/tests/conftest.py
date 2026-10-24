@@ -29,6 +29,18 @@ def apikeys_settings(test_app, monkeypatch):
     monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "write_spl"])
     monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
     monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", [])
+    # The lifecycle as this feature ships it: every token expires, within a
+    # year, and a password change or a switch off revokes them.
+    for key, value in {
+        "APIKEYS_DEFAULT_TTL_DAYS": 90,
+        "APIKEYS_MAX_TTL_DAYS": 365,
+        "APIKEYS_ALLOW_NO_EXPIRY": False,
+        "APIKEYS_EXPIRY_NOTICE_DAYS": [30, 7],
+        "APIKEYS_MAX_ACTIVE_TOKENS": 50,
+        "APIKEYS_PURGE_AFTER_DAYS": 90,
+        "APIKEYS_REVOKE_ON": ["password_changed", "account_disabled"],
+    }.items():
+        monkeypatch.setitem(test_app.config, key, value)
 
 
 @pytest.fixture
