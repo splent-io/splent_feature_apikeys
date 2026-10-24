@@ -20,6 +20,17 @@ TOKEN_BYTES = 32
 # lookup selective, short enough to be safe to store and display in clear.
 PREFIX_LENGTH = 15
 
+# Why a token was revoked (ApiToken.revoked_reason). Never translated: the
+# token page and the refusal a client gets name the reason by these.
+REVOKED_BY_OWNER = "owner"
+REVOKED_BY_ADMIN = "admin"
+REVOKED_PASSWORD_CHANGED = "password_changed"
+REVOKED_ACCOUNT_DISABLED = "account_disabled"
+# Carried over from another system already revoked (ApiTokenService.import_token).
+REVOKED_IMPORT_NO_SCOPES = "import_no_scopes"
+REVOKED_IMPORT_NEVER_USED = "import_never_used"
+REVOKED_IMPORT_UNUSED = "import_unused"
+
 
 def utcnow() -> datetime:
     """Timezone aware now, so every comparison in this feature is in UTC."""
@@ -74,6 +85,14 @@ class ApiToken(db.Model):
     expires_at = db.Column(db.DateTime)
     revoked_at = db.Column(db.DateTime)
     last_used_at = db.Column(db.DateTime)
+
+    # One of the REVOKED_* codes above, or None for a token revoked before
+    # the column existed (and for one that is not revoked).
+    revoked_reason = db.Column(db.String(32))
+
+    # The notice threshold (APIKEYS_EXPIRY_NOTICE_DAYS) the owner was last
+    # told about, in days before the expiry, so each one is mailed once.
+    expiry_notice_days = db.Column(db.Integer)
 
     # One directional on purpose: adding a backref would mean editing the auth
     # feature's User model, and shared features are never modified.
