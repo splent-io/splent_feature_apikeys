@@ -218,6 +218,107 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def imported_token_fields(
+    user_id: int,
+    key: str,
+    *,
+    name: str,
+    scopes,
+    now,
+    created_at=None,
+    last_used_at=None,
+    expires_at=None,
+    ttl_days: int | None = None,
+    token_id: int | None = None,
+    never_used_grace_days: int | None = None,
+    unused_days: int | None = None,
+) -> dict:
+    """The api_token row ApiTokenService.import_token writes for a key
+    another system issued, from nothing but these arguments: no app, no
+    session, no setting. A migration that writes with SQLAlchemy Core
+    (uvlhub 2's ``api_keys``, decision D12) inserts it as it is, and
+    import_token stores exactly this.
+
+    Only the digest and the first PREFIX_LENGTH characters of ``key`` are
+    kept. ``scopes`` are kept as given, already translated, once each.
+    ``created_at`` falls back to ``last_used_at``, then to ``now`` (the
+    migration's T0). The key expires at ``expires_at``, or ``ttl_days``
+    after ``now``; neither is a key that never expires. ``ttl_days`` is a
+    life already chosen, from 1 to MAX_TTL_DAYS: the product's default and
+    its own longest life are settings, which import_token reads
+    (token_life) and this does not. ``token_id`` keeps the key's id.
+
+    It is revoked at ``now``, with its reason, when it has no scope
+    (REVOKED_IMPORT_NO_SCOPES); when it was never used and was created
+    more than ``never_used_grace_days`` before ``now``
+    (REVOKED_IMPORT_NEVER_USED); and when it was last used more than
+    ``unused_days`` before ``now`` (REVOKED_IMPORT_UNUSED). A rule whose
+    number is left out does not apply.
+
+    Dates are aware, in UTC, as the model stores them; a naive one is read
+    as UTC, and a DATETIME column keeps them without the zone. Raises
+    ValueError for an empty key, a scope name a token cannot store, a name
+    or a list of scopes longer than its column, or a life out of range.
+    """
+    if not key:
+        raise ValueError("A key to import is required")
+    names = []
+    for scope in scopes or ():
+        scope = str(scope)
+        if not scope or "," in scope or any(c.isspace() for c in scope):
+            raise ValueError(f"A scope name is one word with no comma: {scope!r}")
+        if scope not in names:
+            names.append(scope)
+    if len(",".join(names)) > MAX_SCOPES_LENGTH:
+        raise ValueError(f"The scopes take more than {MAX_SCOPES_LENGTH} characters")
+    name = str(name or "").strip() or "token"
+    if len(name) > MAX_NAME_LENGTH:
+        raise ValueError(f"Name must be at most {MAX_NAME_LENGTH} characters")
+
+    now = as_utc(now)
+    if now is None:
+        raise ValueError("An import needs the moment it is made (now)")
+    last_used_at = as_utc(last_used_at)
+    created_at = as_utc(created_at) or last_used_at or now
+    if expires_at is None and ttl_days is not None:
+        ttl_days = int(ttl_days)
+        if ttl_days < 1 or ttl_days > MAX_TTL_DAYS:
+            raise ValueError(f"Time to live must be between 1 and {MAX_TTL_DAYS} days")
+        expires_at = now + timedelta(days=ttl_days)
+
+    reason = None
+    if not names:
+        reason = REVOKED_IMPORT_NO_SCOPES
+    elif (
+        never_used_grace_days is not None
+        and last_used_at is None
+        and created_at < now - timedelta(days=never_used_grace_days)
+    ):
+        reason = REVOKED_IMPORT_NEVER_USED
+    elif (
+        unused_days is not None
+        and last_used_at is not None
+        and last_used_at < now - timedelta(days=unused_days)
+    ):
+        reason = REVOKED_IMPORT_UNUSED
+
+    fields = {
+        "user_id": user_id,
+        "name": name,
+        "token_hash": hash_token(key),
+        "prefix": key[:PREFIX_LENGTH],
+        "scopes": ",".join(names),
+        "created_at": created_at,
+        "expires_at": as_utc(expires_at),
+        "last_used_at": last_used_at,
+        "revoked_at": now if reason else None,
+        "revoked_reason": reason,
+    }
+    if token_id is not None:
+        fields["id"] = int(token_id)
+    return fields
+
+
 class ApiTokenService(BaseService):
     def __init__(self):
         super().__init__(ApiTokenRepository())
@@ -343,61 +444,29 @@ class ApiTokenService(BaseService):
         caller vouches for what it carries over. Raises ValueError for an
         empty key, a scope name a token cannot store, or a name or a list of
         scopes longer than its column.
+
+        The row is imported_token_fields'; this only resolves what it does
+        not read, the moment and the product's life for the key, and stores
+        it.
         """
         if not key:
             raise ValueError("A key to import is required")
-        names = []
-        for scope in scopes or ():
-            scope = str(scope)
-            if not scope or "," in scope or any(c.isspace() for c in scope):
-                raise ValueError(f"A scope name is one word with no comma: {scope!r}")
-            if scope not in names:
-                names.append(scope)
-        if len(",".join(names)) > MAX_SCOPES_LENGTH:
-            raise ValueError(
-                f"The scopes take more than {MAX_SCOPES_LENGTH} characters"
-            )
-        name = str(name or "").strip() or "token"
-        if len(name) > MAX_NAME_LENGTH:
-            raise ValueError(f"Name must be at most {MAX_NAME_LENGTH} characters")
-
-        now = as_utc(now) or utcnow()
-        last_used_at = as_utc(last_used_at)
-        created_at = as_utc(created_at) or last_used_at or now
         if expires_at is None:
-            life = token_life(ttl_days)
-            expires_at = None if life is None else now + timedelta(days=life)
-
-        reason = None
-        if not names:
-            reason = REVOKED_IMPORT_NO_SCOPES
-        elif (
-            never_used_grace_days is not None
-            and last_used_at is None
-            and created_at < now - timedelta(days=never_used_grace_days)
-        ):
-            reason = REVOKED_IMPORT_NEVER_USED
-        elif (
-            unused_days is not None
-            and last_used_at is not None
-            and last_used_at < now - timedelta(days=unused_days)
-        ):
-            reason = REVOKED_IMPORT_UNUSED
-
-        fields = {
-            "user_id": user_id,
-            "name": name,
-            "token_hash": hash_token(key),
-            "prefix": key[:PREFIX_LENGTH],
-            "scopes": ",".join(names),
-            "created_at": created_at,
-            "expires_at": as_utc(expires_at),
-            "last_used_at": last_used_at,
-            "revoked_at": now if reason else None,
-            "revoked_reason": reason,
-        }
-        if token_id is not None:
-            fields["id"] = int(token_id)
+            ttl_days = token_life(ttl_days)
+        fields = imported_token_fields(
+            user_id,
+            key,
+            name=name,
+            scopes=scopes,
+            now=as_utc(now) or utcnow(),
+            created_at=created_at,
+            last_used_at=last_used_at,
+            expires_at=expires_at,
+            ttl_days=None if expires_at is not None else ttl_days,
+            token_id=token_id,
+            never_used_grace_days=never_used_grace_days,
+            unused_days=unused_days,
+        )
         return self.repository.create(commit=commit, **fields)
 
     # ── Verification ─────────────────────────────────────────────────

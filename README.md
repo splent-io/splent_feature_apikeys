@@ -386,6 +386,30 @@ api_token_service.import_token(
 A row written past the service the way the migration plan's SQL writes it
 (`SHA2(key, 256)`, `LEFT(key, 15)`) is found all the same.
 
+A migration that writes with SQLAlchemy Core, with no app and no session,
+computes the row with `services.imported_token_fields`, the function
+`import_token` stores the result of. It takes the same arguments, with `now`
+required and `ttl_days` a life already chosen (1 to 365): the product's
+default and its `APIKEYS_MAX_TTL_DAYS` are settings, which `import_token`
+reads and the function does not. Its dates are aware, in UTC (a naive one is
+read as UTC), and the row inserts as it is:
+
+```python
+from splent_io.splent_feature_apikeys.services import imported_token_fields
+
+fields = imported_token_fields(
+    key.user_id, key.key,
+    name="uvlhub 2 key", scopes=translated, token_id=key.id,
+    created_at=key.created_at, last_used_at=key.last_used_at,
+    ttl_days=90 if writes else 365, now=T0,
+    never_used_grace_days=30, unused_days=365,
+)
+connection.execute(sa.insert(api_token), [fields])
+```
+
+It leaves `expiry_notice_days` to the column's default, as `import_token`
+does.
+
 ## Configuration
 
 | Variable                       | Default | Meaning                          |
