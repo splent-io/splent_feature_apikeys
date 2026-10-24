@@ -104,3 +104,22 @@ APIKEYS_DEFAULT_SCOPES = []
 # Authorization: Bearer, for clients built for another convention, for
 # example ["X-API-Key"]. An Authorization: Bearer header always wins.
 APIKEYS_HEADER_ALIASES = []
+
+# ── Parameters ────────────────────────────────────────────────────────────
+# The type and limits of each key above, which product:validate checks a
+# product's value against and the framework (1.22.0 and later) resolves at
+# boot: default < product < environment, a value of the wrong type stopping
+# the start. An older framework ignores it. deploy: the deployment's .env
+# decides it; derivation: the product decides it, and an environment that
+# changes it is drift. A MAX budget of 0 turns that check off.
+[tool.splent.config_schema]
+APIKEYS_DEFAULT_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "Days a key issued without an explicit expiry is good for." }
+APIKEYS_MAX_LOGIN_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed from one address against one account in a window." }
+APIKEYS_LOGIN_WINDOW_SECONDS = { type = "int", min = 1, bind = "deploy", help = "The window the three budgets are counted over, in seconds." }
+APIKEYS_MAX_ACCOUNT_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed against one account from every address together." }
+APIKEYS_MAX_ADDRESS_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed from one address against every account together." }
+APIKEYS_THROTTLE_MAX_KEYS = { type = "int", min = 1, bind = "deploy", help = "Counters one worker holds while auth's shared table is missing." }
+APIKEYS_MAX_BODY_BYTES = { type = "int", min = 1, bind = "deploy", help = "Largest body accepted on the token endpoints, in bytes." }
+APIKEYS_SCOPES = { type = "list", bind = "derivation", help = "The registered scopes this product hands out. Empty offers every one." }
+APIKEYS_DEFAULT_SCOPES = { type = "list", bind = "derivation", help = "What a token gets when its creator does not choose. Empty grants the offered scopes registered as a default." }
+APIKEYS_HEADER_ALIASES = { type = "list", pattern = "[A-Za-z0-9!#$%&'*+.^_`|~-]+", bind = "derivation", help = "Request headers besides Authorization: Bearer that carry the raw token." }

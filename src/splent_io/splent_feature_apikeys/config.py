@@ -4,6 +4,12 @@ apikeys feature configuration.
 Injects environment variables into Flask app.config.
 Every value has a working default, so the feature needs no .env entry to run.
 
+[tool.splent.config_schema] in pyproject.toml declares each one's type and
+range. A framework that reads it (1.22.0 and later) resolves them itself
+right after inject_config, so a value of the wrong type stops the start
+there, as int() below does, and a value out of range does too. An older one
+leaves them to this module.
+
 To regenerate from source code: splent feature:inject-config splent_feature_apikeys
 """
 
