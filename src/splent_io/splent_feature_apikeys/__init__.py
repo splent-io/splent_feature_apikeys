@@ -22,7 +22,8 @@ def init_feature(app):
     # the product's.
     configure_from_app(app)
     check_token_lives(app)
-    # A new password and an account switched off revoke its tokens.
+    # auth's user-password-changed and user-disabled revoke the tokens;
+    # say so at start when this auth does not announce them.
     signals.install()
     _exempt_token_api_from_csrf(app)
     _register_builtin_scopes()

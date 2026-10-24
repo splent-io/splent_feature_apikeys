@@ -8,24 +8,29 @@ Without this the database refused the deletion, since every token row points
 at its owner, and the accounts screen answered 500.
 
 A token also outlives neither the password it was issued under nor the
-account being switched off. auth announces neither with a signal, so this
-listens on the database session for the two facts as auth's User records
-them, the way auth itself announces deletions (lifecycle.py): a password
-hash replaced on an account that had one of its own, and ``disabled_at``
-going from nothing to a time. Every way in is covered that way: a reset
-link, My account, the accounts screen, the admin panel's generic CRUD, the
-terminal. The tokens are revoked in the same flush, so in the same
-transaction, with the reason. Switching the account on again does not bring
-them back, as it does not bring back its sessions. A new address does not
-revoke them, nor does "sign out everywhere": a token is a credential of its
-own, which its page revokes. APIKEYS_REVOKE_ON says which of the two facts
-a product acts on. A bulk UPDATE bypasses the session and is not seen.
+account being switched off. auth 1.25 announces both from the same session,
+user-password-changed and user-disabled, whichever way the change came (a
+reset link, My account, the accounts screen, the admin panel's generic CRUD,
+the terminal), and the tokens are revoked in that flush, so in the same
+transaction, with the reason. auth already leaves out what is no sign of a
+leak: a first password on an account a provider opened, the same hash
+written again, an account created switched off. Switching the account on
+again does not bring the tokens back, as it does not bring back its
+sessions. A new address does not revoke them, nor does "sign out
+everywhere": a token is a credential of its own, which its page revokes.
+APIKEYS_REVOKE_ON says which of the two facts a product acts on.
+
+A service account (auth's is_service_account, which only administrators and
+the terminal set) keeps its tokens on both: a program signs in with them, and
+cutting it off because someone reset the account's password or switched it
+off for a moment is what contract CO-1 forbids for the marketplace.
 """
 
-from flask import current_app, has_app_context
-from sqlalchemy import event, inspect
+import logging
 
-from splent_framework.db import db
+from flask import current_app, has_app_context
+
+from splent_framework.signals.registry import get_signal
 from splent_framework.signals.signal_utils import connect_signal
 
 from splent_io.splent_feature_apikeys.models import (
@@ -35,14 +40,29 @@ from splent_io.splent_feature_apikeys.models import (
     utcnow,
 )
 
+logger = logging.getLogger(__name__)
+
 # Revoke on both unless the product says otherwise (APIKEYS_REVOKE_ON).
 REVOKE_ON_DEFAULT = (REVOKED_PASSWORD_CHANGED, REVOKED_ACCOUNT_DISABLED)
+
+# The signals of auth this feature revokes on, defined since auth 1.25.0.
+ACCOUNT_SIGNALS = ("user-password-changed", "user-disabled")
 
 
 @connect_signal("user-deleting", "splent_feature_apikeys")
 def delete_tokens_of_deleted_account(sender, user, session, **kwargs):
     for token in session.query(ApiToken).filter_by(user_id=user.id).all():
         session.delete(token)
+
+
+@connect_signal("user-password-changed", "splent_feature_apikeys")
+def revoke_on_new_password(sender, user, session, **kwargs):
+    _revoke(user, session, REVOKED_PASSWORD_CHANGED)
+
+
+@connect_signal("user-disabled", "splent_feature_apikeys")
+def revoke_on_disable(sender, user, session, **kwargs):
+    _revoke(user, session, REVOKED_ACCOUNT_DISABLED)
 
 
 def _revoke_on() -> set[str]:
@@ -54,55 +74,11 @@ def _revoke_on() -> set[str]:
     return {str(item).strip() for item in value or () if str(item).strip()}
 
 
-def _before(user, key: str):
-    """What ``key`` held when the account was loaded, before this flush."""
-    history = inspect(user).attrs[key].history
-    return history.deleted[0] if history.deleted else getattr(user, key)
-
-
-def _why_revoke(user, wanted: set[str]) -> str | None:
-    """Which of the facts in ``wanted`` this flush records about ``user``."""
-    if REVOKED_ACCOUNT_DISABLED in wanted:
-        history = inspect(user).attrs.disabled_at.history
-        # auth loads the old value of disabled_at on every write
-        # (_switching_off_ends_sessions), so "was on" is never a guess.
-        if (
-            history.added
-            and history.added[0] is not None
-            and list(history.deleted) == [None]
-        ):
-            return REVOKED_ACCOUNT_DISABLED
-    if REVOKED_PASSWORD_CHANGED in wanted:
-        history = inspect(user).attrs.password.history
-        # A first password of its own, on an account a provider opened
-        # (has_usable_password was False), is no sign the old one leaked.
-        if (
-            history.added
-            and history.deleted
-            and history.deleted[0]
-            and _before(user, "has_usable_password")
-        ):
-            return REVOKED_PASSWORD_CHANGED
-    return None
-
-
-def revoke_tokens_of_changed_accounts(session, flush_context, instances):
-    """Revoke the tokens of every account this flush gives a new password or
-    switches off, through the session that is flushing."""
-    from splent_io.splent_feature_auth.models import User
-
-    changed = [obj for obj in session.dirty if isinstance(obj, User)]
-    if not changed:
-        return
-    wanted = _revoke_on()
-    if not wanted:
-        return
-    reasons = {}
-    for user in changed:
-        reason = _why_revoke(user, wanted) if user.id is not None else None
-        if reason:
-            reasons[user.id] = reason
-    if not reasons:
+def _revoke(user, session, reason: str) -> None:
+    """Revoke the live tokens of ``user`` through the session auth is
+    flushing, unless it is a service account or the product leaves
+    ``reason`` out."""
+    if getattr(user, "is_service_account", False) or reason not in _revoke_on():
         return
     now = utcnow()
     # The lookup must not flush the session that is in the middle of
@@ -110,29 +86,22 @@ def revoke_tokens_of_changed_accounts(session, flush_context, instances):
     with session.no_autoflush:
         tokens = (
             session.query(ApiToken)
-            .filter(ApiToken.user_id.in_(reasons), ApiToken.revoked_at.is_(None))
+            .filter(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None))
             .all()
         )
     for token in tokens:
         token.revoked_at = now
-        token.revoked_reason = reasons[token.user_id]
-
-
-def _keep_the_old_value(target, value, oldvalue, initiator):
-    """Nothing to do: registered with active_history, so the value a
-    password replaces is loaded even when it had expired, and the flush can
-    tell a new password from the same one written again."""
+        token.revoked_reason = reason
 
 
 def install() -> None:
-    """Listen on the shared session and on auth's User, once however many
-    apps are created."""
-    from splent_io.splent_feature_auth.models import User
-
-    for attribute in (User.password, User.has_usable_password):
-        if not event.contains(attribute, "set", _keep_the_old_value):
-            event.listen(attribute, "set", _keep_the_old_value, active_history=True)
-    if not event.contains(
-        db.session, "before_flush", revoke_tokens_of_changed_accounts
-    ):
-        event.listen(db.session, "before_flush", revoke_tokens_of_changed_accounts)
+    """Say so at start when auth announces neither fact: against an auth
+    older than 1.25.0 the receivers wait and no token is ever revoked."""
+    missing = [name for name in ACCOUNT_SIGNALS if get_signal(name) is None]
+    if missing:
+        logger.error(
+            "auth defines no %s signal, so a new password or an account "
+            "switched off revokes no API token; apikeys needs auth 1.25.0 "
+            "or later.",
+            " or ".join(missing),
+        )

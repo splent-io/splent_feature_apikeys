@@ -197,3 +197,21 @@ def test_a_change_rolled_back_revokes_nothing(test_client, developer, tokens):
         db.session.rollback()
 
     assert _state(app, tokens[0][0]) == (False, None)
+
+
+@pytest.mark.parametrize("fact", ["password", "disable"])
+def test_a_service_account_keeps_its_tokens(test_client, developer, tokens, fact):
+    """A program signs in with them: resetting the account's password or
+    switching it off for a moment must not cut it off (CO-1)."""
+    app = test_client.application
+    with app.app_context():
+        _account(developer.id).is_service_account = True
+        db.session.commit()
+        user = _account(developer.id)
+        if fact == "password":
+            user.set_password(NEW_PASSWORD)
+        else:
+            user.disable()
+        db.session.commit()
+
+    assert [_state(app, t) for t in tokens[0]] == [(False, None)] * 2

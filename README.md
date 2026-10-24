@@ -309,22 +309,23 @@ the same session, in the same transaction. See `signals.py`.
 ### A new password, an account switched off
 
 A token outlives neither the password it was issued under nor the account
-being switched off. auth sends no signal for either, so `signals.py`
-listens on the database session for the two facts as auth's `User` records
-them, the way auth announces deletions: the password hash replaced on an
-account that had a password of its own, and `disabled_at` going from
-nothing to a time. Every way in counts (a reset link, My account, the
-accounts screen, the admin panel's generic CRUD, the terminal), and the
-tokens are revoked in the same transaction, with the reason. Switching the
-account on again brings none back. A first password set by an account a
-provider opened, a new address and "sign out everywhere" revoke nothing.
-`APIKEYS_REVOKE_ON` says which of the two facts the product acts on. A bulk
-`UPDATE` past the session is not seen.
+being switched off. auth (1.25.0 or later) announces both from the database
+session, `user-password-changed` and `user-disabled`, whichever way the
+change came (a reset link, My account, the accounts screen, the admin
+panel's generic CRUD, the terminal), and `signals.py` revokes the account's
+tokens in the same transaction, with the reason. Switching the account on
+again brings none back. A first password set by an account a provider
+opened, the same password written again, a new address and "sign out
+everywhere" revoke nothing. `APIKEYS_REVOKE_ON` says which of the two facts
+the product acts on. A bulk `UPDATE` past the session is not seen.
 
-auth has no notion of a service account, so the account a machine client
-uses (a marketplace, a CI) loses its tokens like any other when its
-password is reset or it is switched off. Coordinate either with whoever
-runs that client, or leave the fact out of `APIKEYS_REVOKE_ON`.
+A service account keeps its tokens on both: the account a machine client
+uses (a marketplace, a CI) should be marked so, by an administrator on the
+accounts screen or from the terminal:
+
+```bash
+splent feature:auth set-service-account marketplace@example.org
+```
 
 ### Expiry notices and the purge
 

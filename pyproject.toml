@@ -59,10 +59,10 @@ purge = { usage = "", help = "Remove the tokens revoked or expired more than API
 revoke-all = { usage = "EMAIL", help = "Revoke every token of ANY account, by email." }
 
 [tool.splent.contract.requires]
-features = ["auth>=1.23.0"]
+features = ["auth>=1.25.0"]
 features_optional = ["mail"]
 env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
-signals  = ["user-deleting"]
+signals  = ["user-deleting", "user-disabled", "user-password-changed"]
 
 [tool.splent.contract.extensible]
 services  = ["ApiTokenService"]
