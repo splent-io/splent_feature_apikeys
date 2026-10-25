@@ -11,10 +11,7 @@ license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
-    # models.py stores and compares UTC timestamps with pytz.
     "pytz>=2024.1",
-    # The menu registry the entries go into and shell(), which the pages
-    # extend, came in framework 1.20.0.
     "splent_framework>=1.20.0",
 ]
 
@@ -29,13 +26,6 @@ exclude = ["*.tests", "*.tests.*"]
 [tool.splent]
 cli_version = "1.14.0"
 
-# ── Feature Contract (auto-generated) ────────────────────────────────────────
-# Run `splent feature:contract --write` to refresh it from the source.
-# A refresh keeps description, category, tags, env,
-# requires.features_manual (dependencies invisible to static analysis),
-# requires.features_optional (what the scan infers is added to it)
-# and provides.routes_manual (routes built from configuration at
-# registration time, which have no literal path to find in source).
 [tool.splent.contract]
 description = "Developer API tokens: mint, verify, revoke, a registry where features declare the scopes they check, and a token decorator for the product's own API"
 archetype = "full"
@@ -71,8 +61,6 @@ models    = ["ApiToken", "ApiTokenResource"]
 hooks     = ["apikeys.sidebar.developer", "layout.authenticated_sidebar"]
 routes    = true
 
-# ── Configuration ─────────────────────────────────────────────────────────
-# What this feature reads from the environment, and what it falls back to.
 [tool.splent.config]
 # How long a key issued without an explicit expiry is good for.
 APIKEYS_DEFAULT_TTL_DAYS = 90
@@ -140,13 +128,6 @@ APIKEYS_DEFAULT_SCOPES = []
 # example ["X-API-Key"]. An Authorization: Bearer header always wins.
 APIKEYS_HEADER_ALIASES = []
 
-# ── Parameters ────────────────────────────────────────────────────────────
-# The type and limits of each key above, which product:validate checks a
-# product's value against and the framework (1.22.0 and later) resolves at
-# boot: default < product < environment, a value of the wrong type stopping
-# the start. An older framework ignores it. deploy: the deployment's .env
-# decides it; derivation: the product decides it, and an environment that
-# changes it is drift. A MAX budget of 0 turns that check off.
 [tool.splent.config_schema]
 APIKEYS_DEFAULT_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "Days a key issued without an explicit expiry is good for." }
 APIKEYS_MAX_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "The longest life a token may be given, in days. Not below APIKEYS_DEFAULT_TTL_DAYS." }
