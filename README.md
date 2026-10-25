@@ -493,28 +493,34 @@ does.
 
 ## Configuration
 
-| Variable                       | Default | Meaning                          |
-|--------------------------------|---------|----------------------------------|
-| `APIKEYS_DEFAULT_TTL_DAYS`     | 90      | Life of a token when none is asked |
-| `APIKEYS_MAX_TTL_DAYS`         | 365     | Longest life a token may be given, not below the default |
-| `APIKEYS_ALLOW_NO_EXPIRY`      | false   | Whether a token may be issued that never expires |
-| `APIKEYS_EXPIRY_NOTICE_DAYS`   | `[30, 7]` | Days before the expiry the owner is mailed, once each |
-| `APIKEYS_MAX_ACTIVE_TOKENS`    | 50      | Usable tokens per account, 0 for no cap |
-| `APIKEYS_PURGE_AFTER_DAYS`     | 90      | Days a revoked or expired token is kept |
-| `APIKEYS_REVOKE_ON`            | `["password_changed", "account_disabled"]` | What happening to an account revokes its tokens |
-| `APIKEYS_MAX_LOGIN_ATTEMPTS`   | 5       | Failed attempts per address and account in a window |
-| `APIKEYS_MAX_ACCOUNT_ATTEMPTS` | 20      | Failed attempts per account from every address in a window |
-| `APIKEYS_MAX_ADDRESS_ATTEMPTS` | 200     | Failed attempts per address against every account in a window |
-| `APIKEYS_LOGIN_WINDOW_SECONDS` | 300     | Length of that window            |
-| `APIKEYS_THROTTLE_MAX_KEYS`    | 10000   | Counters one worker keeps while auth's table is missing |
-| `APIKEYS_MAX_BODY_BYTES`       | 8192    | Largest body the token endpoints read |
-| `APIKEYS_SCOPES`               | `[]`    | Registered scopes the product offers, empty for all |
-| `APIKEYS_DEFAULT_SCOPES`       | `[]`    | Scopes granted when none are asked for, empty for every offered default |
-| `APIKEYS_HEADER_ALIASES`       | `[]`    | Extra headers that carry the raw token |
-| `APIKEYS_PUBLIC_READS_PER_MINUTE` | 60   | Calls a client without a token makes each minute from one address to a public route; 0 asks every caller for a token |
+| Variable | Type | Bind | Default | Meaning |
+|---|---|---|---|---|
+| `APIKEYS_DEFAULT_TTL_DAYS` | int, `1` to `365` | derivation | 90 | Life of a token when none is asked |
+| `APIKEYS_MAX_TTL_DAYS` | int, `1` to `365` | derivation | 365 | Longest life a token may be given, not below the default |
+| `APIKEYS_ALLOW_NO_EXPIRY` | bool | derivation | false | Whether a token may be issued that never expires |
+| `APIKEYS_EXPIRY_NOTICE_DAYS` | list of int | derivation | `[30, 7]` | Days before the expiry the owner is mailed, once each |
+| `APIKEYS_MAX_ACTIVE_TOKENS` | int, at least `0` | derivation | 50 | Usable tokens per account, 0 for no cap |
+| `APIKEYS_PURGE_AFTER_DAYS` | int, at least `1` | deploy | 90 | Days a revoked or expired token is kept |
+| `APIKEYS_REVOKE_ON` | list of `password_changed`, `account_disabled` | derivation | `["password_changed", "account_disabled"]` | What happening to an account revokes its tokens |
+| `APIKEYS_MAX_LOGIN_ATTEMPTS` | int, at least `0` | deploy | 5 | Failed attempts per address and account in a window |
+| `APIKEYS_MAX_ACCOUNT_ATTEMPTS` | int, at least `0` | deploy | 20 | Failed attempts per account from every address in a window |
+| `APIKEYS_MAX_ADDRESS_ATTEMPTS` | int, at least `0` | deploy | 200 | Failed attempts per address against every account in a window |
+| `APIKEYS_LOGIN_WINDOW_SECONDS` | int, at least `1` | deploy | 300 | Length of that window |
+| `APIKEYS_THROTTLE_MAX_KEYS` | int, at least `1` | deploy | 10000 | Counters one worker keeps while auth's table is missing |
+| `APIKEYS_MAX_BODY_BYTES` | int, at least `1` | deploy | 8192 | Largest body the token endpoints read |
+| `APIKEYS_SCOPES` | list | derivation | `[]` | Registered scopes the product offers, empty for all |
+| `APIKEYS_DEFAULT_SCOPES` | list | derivation | `[]` | Scopes granted when none are asked for, empty for every offered default |
+| `APIKEYS_HEADER_ALIASES` | list of header names | derivation | `[]` | Extra headers that carry the raw token |
+| `APIKEYS_PUBLIC_READS_PER_MINUTE` | int, `0` to `100000` | deploy | 60 | Calls a client without a token makes each minute from one address to a public route; 0 asks every caller for a token |
 
 All of them have working defaults, so the feature needs no `.env` entry.
-A default life longer than the longest one stops the start.
+A default life longer than the longest one stops the start. Each is typed in
+`[tool.splent.config_schema]`, so `product:validate` checks a product's
+value: the `derivation` ones are the product's decision, in its
+`[tool.splent.config]`, and the `deploy` ones each deployment's. The
+throttle's budgets count per address, which is `request.remote_addr`: behind
+a reverse proxy the product sets `SPLENT_TRUSTED_PROXIES`, or every caller
+shares the proxy's address.
 
 ## Install
 
@@ -529,6 +535,14 @@ splent feature:install splent-io/splent_feature_apikeys
 splent db:migrate splent_feature_apikeys
 splent db:upgrade
 ```
+
+It requires auth 1.25.0 or later, for the signals that revoke tokens, and
+mails the expiry notices with the mail feature when the product has it. In
+the OpenHubs line it is an optional feature of `identidad`, with
+`apikeys => auth`. dataset_api requires it, since the REST API of the
+datasets takes its tokens; a hub without an API leaves both out. Version 9
+of the model, from before dataset_api, had `dataset => apikeys` instead,
+while dataset carried the API.
 
 ## Tests
 
