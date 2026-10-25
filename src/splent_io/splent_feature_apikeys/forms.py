@@ -9,6 +9,7 @@ from wtforms.validators import (
 )
 from wtforms.widgets import CheckboxInput, ListWidget
 
+from splent_io.splent_feature_apikeys.resources import form_choices
 from splent_io.splent_feature_apikeys.scopes import default_scopes, scope_choices
 from splent_io.splent_feature_apikeys.services import max_ttl_days, no_expiry_allowed
 
@@ -32,6 +33,14 @@ class TokenLife:
         NumberRange(min=1, max=max_ttl_days())(form, field)
 
 
+def _resource_choices():
+    """What the signed in account may limit a token to, ``kind:id``, from
+    the kinds the product's features register (resources.py)."""
+    from flask_login import current_user
+
+    return [(value, label) for value, label, _kind in form_choices(current_user)]
+
+
 class ApiTokenForm(FlaskForm):
     """The create-a-token form on /developer/tokens/new."""
 
@@ -50,6 +59,18 @@ class ApiTokenForm(FlaskForm):
         option_widget=CheckboxInput(),
         widget=ListWidget(prefix_label=False),
         validators=[DataRequired(message=_l("Pick at least one scope"))],
+    )
+    # None ticked: the token reaches whatever its owner does. Shown only when
+    # a feature of the product registers something to limit it to.
+    resources = SelectMultipleField(
+        _l("Limit it to"),
+        choices=_resource_choices,
+        option_widget=CheckboxInput(),
+        widget=ListWidget(prefix_label=False),
+        description=_l(
+            "Tick none for a token that reaches all of them. A token limited "
+            "to some reaches those alone, whatever its scopes."
+        ),
     )
     # What the page says under it depends on the product too (new.html).
     ttl_days = IntegerField(_l("Expires in days"), validators=[TokenLife()])

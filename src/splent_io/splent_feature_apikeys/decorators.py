@@ -6,6 +6,17 @@ the raw token in ``APIKEYS_HEADER_ALIASES`` (``["X-API-Key"]``, say), and every
 route guarded here accepts them too. A scope of None accepts any usable token,
 which is what identity endpoints such as whoami need.
 
+A route that serves what anyone may read (an API's published data) takes
+``public=True``: a caller without a token gets through as nobody
+(``g.api_user`` is None, and the route answers what a visitor may see),
+counted per address against APIKEYS_PUBLIC_READS_PER_MINUTE and refused 429
+``rate_limited`` past it. A product that sets it to 0 asks every caller for
+a token. A caller that presents one is checked as anywhere else: a token
+that is not valid is refused, never taken for nobody.
+
+A token carries the scopes it was minted with, and an alias among them
+(scopes.py) carries the scopes it stands for.
+
 EVERY refusal carries a ``code`` as well as a message, and the code is what the
 splent CLI reads. The message exists for a person and goes through gettext, so
 it changes with the caller's Accept-Language; deciding "was this token revoked"
@@ -34,6 +45,7 @@ CODE_TOKEN_REVOKED = "token_revoked"
 CODE_TOKEN_EXPIRED = "token_expired"
 CODE_ACCOUNT_INACTIVE = "account_inactive"
 CODE_INSUFFICIENT_SCOPE = "insufficient_scope"
+CODE_RATE_LIMITED = "rate_limited"
 
 
 def error_payload(code: str, message: str) -> dict:
@@ -96,7 +108,46 @@ def _refusal(token: str) -> dict:
     return error_payload(CODE_TOKEN_EXPIRED, _("This API token has expired"))
 
 
-def resolve_token(required_scope=None):
+def public_reads_per_minute() -> int:
+    """The calls a client without a token may make each minute from one
+    address to a public route (APIKEYS_PUBLIC_READS_PER_MINUTE); 0 when the
+    product answers none."""
+    try:
+        return max(
+            0, int(current_app.config.get("APIKEYS_PUBLIC_READS_PER_MINUTE", 60))
+        )
+    except (TypeError, ValueError):
+        return 0
+
+
+def _public_call(budget: int):
+    """Let a caller without a token through to a public route, as nobody:
+    None, or the 429 of an address past ``budget`` calls this minute. The
+    budget is the app's setting now, like every other setting here."""
+    from splent_io.splent_feature_apikeys.throttle import bucket_key, public_throttle
+
+    public_throttle.max_attempts = budget
+    key = bucket_key("public", request.remote_addr or "unknown")
+    retry_after = public_throttle.retry_after(key)
+    if retry_after:
+        response = jsonify(
+            error_payload(
+                CODE_RATE_LIMITED,
+                _(
+                    "Too many calls without an API token. Wait a minute, or "
+                    "send a token."
+                ),
+            )
+        )
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+    public_throttle.record_failure(key)
+    g.api_token = None
+    g.api_user = None
+    return None
+
+
+def resolve_token(required_scope=None, public=False):
     """Validate the token the request presents for the given scope.
 
     The token is read by :func:`bearer_token`: the Authorization Bearer header,
@@ -106,9 +157,16 @@ def resolve_token(required_scope=None):
     flask.g (g.api_token / g.api_user) for the request handler. On failure
     returns (None, (response, status_code)) ready to be returned by the route.
     Useful for routes where the token is one of several auth mechanisms.
+
+    ``public``: a request without a token is let through as nobody, (None,
+    None) with g.api_token and g.api_user None, while its address has calls
+    left this minute (see the module doc).
     """
     token = bearer_token()
     if not token:
+        budget = public_reads_per_minute() if public else 0
+        if budget:
+            return None, _public_call(budget)
         return None, (
             jsonify(error_payload(CODE_MISSING_TOKEN, _("Missing API token"))),
             401,
@@ -149,14 +207,15 @@ def resolve_token(required_scope=None):
     return api_token, None
 
 
-def require_token(required_scope=None):
+def require_token(required_scope=None, *, public=False):
     """Guard a route with a token carrying ``required_scope``, presented as a
-    Bearer or in one of the product's APIKEYS_HEADER_ALIASES."""
+    Bearer or in one of the product's APIKEYS_HEADER_ALIASES. ``public``
+    also lets a caller without one through, as nobody (see the module doc)."""
 
     def decorator(f):
         @wraps(f)
         def wrapper(*args, **kwargs):
-            _token, error = resolve_token(required_scope)
+            _token, error = resolve_token(required_scope, public=public)
             if error:
                 return error
             return f(*args, **kwargs)

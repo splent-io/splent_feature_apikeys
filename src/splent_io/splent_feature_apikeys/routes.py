@@ -35,9 +35,17 @@ from splent_io.splent_feature_apikeys.forms import (
     RevokeTokenForm,
 )
 from splent_io.splent_feature_apikeys.models import REVOKED_BY_ADMIN, as_utc
+from splent_io.splent_feature_apikeys.resources import (
+    form_choices,
+    form_value,
+    registered_resources,
+    resource_label,
+    restriction_payload,
+)
 from splent_io.splent_feature_apikeys.scopes import (
     default_scopes,
     scope_choices,
+    scope_label,
     scope_writes,
     writing_scopes,
 )
@@ -124,6 +132,9 @@ def _token_payload(api_token) -> dict:
         "last_used_at": _iso(api_token.last_used_at),
         "revoked_at": _iso(api_token.revoked_at),
         "revoked_reason": api_token.revoked_reason,
+        # What it is limited to, by kind (resources.py); empty for a token
+        # that reaches whatever its owner does.
+        "resources": restriction_payload(api_token),
     }
 
 
@@ -279,6 +290,7 @@ def api_create_token():
             payload.get("name") or "splent CLI",
             _requested_scopes(payload.get("scopes")),
             _requested_ttl_days(payload),
+            resources=payload.get("resources"),
         )
     except EmailUnconfirmed as exc:
         # The right password, so this is no guess: the account is asked to
@@ -362,7 +374,30 @@ def index():
         revoke_form=RevokeTokenForm(),
         revoke_all_form=RevokeAllTokensForm(),
         unrevoked=sum(1 for token in tokens if not token.is_revoked),
+        restrictions=_restrictions(tokens),
+        scope_label=scope_label,
     )
+
+
+def _restrictions(tokens) -> dict[int, list]:
+    """What each token of the list is limited to, as the page names it:
+    ``{token id: [label, ...]}``, only for the tokens limited to something.
+    A resource the account can no longer limit a token to (a dataset given
+    away) goes by its kind and id."""
+    limited = [token for token in tokens if token.resources]
+    if not limited:
+        return {}
+    labels = {value: label for value, label, _kind in form_choices(current_user)}
+    return {
+        token.id: [
+            labels.get(
+                form_value(row.kind, row.resource_id),
+                f"{resource_label(row.kind)} #{row.resource_id}",
+            )
+            for row in token.resources
+        ]
+        for token in limited
+    }
 
 
 @apikeys_bp.after_request
@@ -392,7 +427,11 @@ def new():
             return confirm_email_first(next_url=url_for("apikeys.new"))
         try:
             api_token, plaintext = api_token_service.mint(
-                current_user, form.name.data, form.scopes.data, form.ttl_days.data
+                current_user,
+                form.name.data,
+                form.scopes.data,
+                form.ttl_days.data,
+                resources=form.resources.data,
             )
         except ValueError as exc:
             flash(str(exc), "danger")
@@ -401,7 +440,11 @@ def new():
         # response and must not travel through a flash or the query string.
         g.apikeys_minted = True
         return render_template(
-            "apikeys/created.html", api_token=api_token, plaintext=plaintext
+            "apikeys/created.html",
+            api_token=api_token,
+            plaintext=plaintext,
+            restrictions=_restrictions([api_token]),
+            scope_label=scope_label,
         )
 
     return _new_page(form, writes_allowed)
@@ -416,6 +459,14 @@ def _new_page(form, writes_allowed: bool):
         waiting_scopes=set() if writes_allowed else set(writing_scopes(offered)),
         max_ttl_days=max_ttl_days(),
         no_expiry_allowed=no_expiry_allowed(),
+        resource_kinds=[
+            (kind.kind, resource_label(kind.kind))
+            for kind in registered_resources()
+            if any(
+                value.startswith(f"{kind.kind}:")
+                for value, _label in form.resources.choices or ()
+            )
+        ],
     )
 
 

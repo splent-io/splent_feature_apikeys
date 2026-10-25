@@ -20,12 +20,14 @@ from splent_io.splent_feature_apikeys.models import (
     TOKEN_BYTES,
     TOKEN_LABEL,
     ApiToken,
+    ApiTokenResource,
     as_utc,
     expiry_from_ttl,
     utcnow,
 )
 from splent_io.splent_feature_apikeys.decorators import header_aliases
 from splent_io.splent_feature_apikeys.repositories import ApiTokenRepository
+from splent_io.splent_feature_apikeys.resources import clean_resources
 from splent_io.splent_feature_apikeys.scopes import (
     clean_scopes,
     default_scopes,
@@ -331,6 +333,7 @@ class ApiTokenService(BaseService):
         name: str,
         scopes=None,
         ttl_days=PRODUCT_DEFAULT,
+        resources=None,
     ) -> tuple[ApiToken, str]:
         """Create a token and return the row plus its plaintext.
 
@@ -355,6 +358,12 @@ class ApiTokenService(BaseService):
         (APIKEYS_ALLOW_NO_EXPIRY) issues one: anywhere else it is a
         ValueError. An account that already holds APIKEYS_MAX_ACTIVE_TOKENS
         usable tokens gets TooManyTokens, a ValueError too.
+
+        ``resources`` limits the token to some resources of the kinds the
+        product's features register (resources.py): ``{"dataset": [4, 9]}``,
+        or the form's ``["dataset:4", "dataset:9"]``. Each must be one the
+        account may limit a token to, or it is a ValueError. Left out, the
+        token reaches whatever its owner does.
         """
         if scopes is None:
             granted = default_scopes()
@@ -381,6 +390,7 @@ class ApiTokenService(BaseService):
             raise ValueError(f"Name must be at most {MAX_NAME_LENGTH} characters")
 
         ttl_days = token_life(ttl_days)
+        restriction = clean_resources(user, resources)
 
         # Last, so a request that is wrong in itself hears about that first.
         limit = max_active_tokens()
@@ -389,6 +399,7 @@ class ApiTokenService(BaseService):
 
         token = f"{TOKEN_LABEL}_{secrets.token_hex(TOKEN_BYTES)}"
         api_token = self.repository.create(
+            commit=not restriction,
             user_id=user.id,
             name=name,
             token_hash=hash_token(token),
@@ -396,6 +407,15 @@ class ApiTokenService(BaseService):
             scopes=",".join(granted),
             expires_at=expiry_from_ttl(ttl_days),
         )
+        if restriction:
+            # In the same transaction as the token: one that cannot keep its
+            # restriction must not exist without it.
+            api_token.resources = [
+                ApiTokenResource(kind=kind, resource_id=resource_id)
+                for kind, ids in restriction.items()
+                for resource_id in ids
+            ]
+            self.repository.session.commit()
         return api_token, token
 
     def import_token(

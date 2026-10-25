@@ -93,6 +93,12 @@ def inject_config(app):
             # Largest body POST /api/v1/auth/tokens will read, in bytes. It
             # carries an e-mail, a password and a label.
             "APIKEYS_MAX_BODY_BYTES": int(os.getenv("APIKEYS_MAX_BODY_BYTES", "8192")),
+            # Calls a client without a token may make each minute, from one
+            # address, to the routes that answer one (an API's published
+            # data). 0 asks every caller for a token.
+            "APIKEYS_PUBLIC_READS_PER_MINUTE": int(
+                os.getenv("APIKEYS_PUBLIC_READS_PER_MINUTE", "60")
+            ),
             # The registered scopes this product hands out. Empty offers
             # every scope the installed features registered.
             "APIKEYS_SCOPES": _list(os.getenv("APIKEYS_SCOPES", "")),

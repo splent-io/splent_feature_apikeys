@@ -45,7 +45,7 @@ tags = ["api", "tokens", "authentication", "developer"]
 [tool.splent.contract.provides]
 routes     = ["/admin/tokens", "/admin/tokens/<int:user_id>/revoke-all", "/api/v1/auth/tokens", "/api/v1/auth/tokens/current", "/api/v1/auth/whoami", "/developer/tokens", "/developer/tokens/<int:token_id>/revoke", "/developer/tokens/new", "/developer/tokens/revoke-all"]
 blueprints = ["apikeys_bp"]
-models     = ["ApiToken"]
+models     = ["ApiToken", "ApiTokenResource"]
 commands   = ["notify-expiring", "purge", "revoke-all"]
 hooks      = ["layout.authenticated_sidebar"]
 services   = ["ApiTokenService"]
@@ -61,13 +61,13 @@ revoke-all = { usage = "EMAIL", help = "Revoke every token of ANY account, by em
 [tool.splent.contract.requires]
 features = ["auth>=1.25.0"]
 features_optional = ["mail"]
-env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PUBLIC_READS_PER_MINUTE", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting", "user-disabled", "user-password-changed"]
 
 [tool.splent.contract.extensible]
 services  = ["ApiTokenService"]
 templates = ["apikeys/admin.html", "apikeys/created.html", "apikeys/index.html", "apikeys/macros.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
-models    = ["ApiToken"]
+models    = ["ApiToken", "ApiTokenResource"]
 hooks     = ["apikeys.sidebar.developer", "layout.authenticated_sidebar"]
 routes    = true
 
@@ -117,9 +117,17 @@ APIKEYS_THROTTLE_MAX_KEYS = 10000
 # Largest body accepted on the token endpoints. They take a short JSON
 # object, and anything larger is not a client that means well.
 APIKEYS_MAX_BODY_BYTES = 8192
+# Calls a client without a token may make each minute, from one address, to
+# the routes that answer one: require_token(..., public=True), which an API
+# puts on what anyone may read (dataset_api's published datasets, AP-4).
+# Past it the call is answered 429 rate_limited, with Retry-After. Counted
+# in auth's shared table, as the login budgets are. 0 asks every caller for
+# a token, as every route did before.
+APIKEYS_PUBLIC_READS_PER_MINUTE = 60
 # The scopes this product hands out, out of those its features register with
 # register_api_scope (this feature registers read_spl and write_spl). Empty
-# offers every registered scope; a list offers only the scopes named.
+# offers every registered scope; a list offers only the scopes named, and an
+# alias among them (read_dataset, say) names the scopes it stands for.
 APIKEYS_SCOPES = []
 # What a token gets when its creator does not choose, and what the token form
 # ticks. Empty grants every offered scope that was registered as a default
@@ -153,6 +161,7 @@ APIKEYS_MAX_ACCOUNT_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = 
 APIKEYS_MAX_ADDRESS_ATTEMPTS = { type = "int", min = 0, bind = "deploy", help = "Failed exchanges allowed from one address against every account together." }
 APIKEYS_THROTTLE_MAX_KEYS = { type = "int", min = 1, bind = "deploy", help = "Counters one worker holds while auth's shared table is missing." }
 APIKEYS_MAX_BODY_BYTES = { type = "int", min = 1, bind = "deploy", help = "Largest body accepted on the token endpoints, in bytes." }
+APIKEYS_PUBLIC_READS_PER_MINUTE = { type = "int", min = 0, max = 100000, bind = "deploy", help = "Calls a client without a token may make each minute from one address to the public routes. 0 asks every caller for a token." }
 APIKEYS_SCOPES = { type = "list", bind = "derivation", help = "The registered scopes this product hands out. Empty offers every one." }
 APIKEYS_DEFAULT_SCOPES = { type = "list", bind = "derivation", help = "What a token gets when its creator does not choose. Empty grants the offered scopes registered as a default." }
 APIKEYS_HEADER_ALIASES = { type = "list", pattern = "[A-Za-z0-9!#$%&'*+.^_`|~-]+", bind = "derivation", help = "Request headers besides Authorization: Bearer that carry the raw token." }

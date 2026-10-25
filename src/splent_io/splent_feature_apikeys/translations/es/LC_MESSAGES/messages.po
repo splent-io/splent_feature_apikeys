@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-24 05:29+0000\n"
+"POT-Creation-Date: 2026-10-25 10:59+0000\n"
 "PO-Revision-Date: 2026-07-30 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -18,8 +18,8 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_apikeys/__init__.py:47
-#: src/splent_io/splent_feature_apikeys/__init__.py:66
+#: src/splent_io/splent_feature_apikeys/__init__.py:48
+#: src/splent_io/splent_feature_apikeys/__init__.py:67
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:4
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:9
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:4
@@ -28,112 +28,128 @@ msgstr ""
 msgid "API tokens"
 msgstr "Tokens de API"
 
-#: src/splent_io/splent_feature_apikeys/__init__.py:56
+#: src/splent_io/splent_feature_apikeys/__init__.py:57
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:3
 msgid "New API token"
 msgstr "Nuevo token de API"
 
-#: src/splent_io/splent_feature_apikeys/__init__.py:83
+#: src/splent_io/splent_feature_apikeys/__init__.py:84
 msgid "Read product lines from the command line"
 msgstr "Leer líneas de producto desde la línea de comandos"
 
-#: src/splent_io/splent_feature_apikeys/__init__.py:89
+#: src/splent_io/splent_feature_apikeys/__init__.py:90
 msgid "Publish product lines and their releases"
 msgstr "Publicar líneas de producto y sus versiones"
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:90
+#: src/splent_io/splent_feature_apikeys/decorators.py:102
 msgid "Invalid API token"
 msgstr "Token de API no válido"
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:93
+#: src/splent_io/splent_feature_apikeys/decorators.py:105
 msgid "This API token has been revoked"
 msgstr "Este token de API está revocado"
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:96
+#: src/splent_io/splent_feature_apikeys/decorators.py:108
 msgid "This API token has expired"
 msgstr "Este token de API ha caducado"
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:113
+#: src/splent_io/splent_feature_apikeys/decorators.py:135
+msgid "Too many calls without an API token. Wait a minute, or send a token."
+msgstr "Demasiadas llamadas sin token de API. Espera un minuto o envía un token."
+
+#: src/splent_io/splent_feature_apikeys/decorators.py:169
 msgid "Missing API token"
 msgstr "Falta el token de API"
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:128
-#: src/splent_io/splent_feature_apikeys/routes.py:256
+#: src/splent_io/splent_feature_apikeys/decorators.py:184
+#: src/splent_io/splent_feature_apikeys/routes.py:267
 msgid "This account is not active yet. An administrator has to activate it."
 msgstr "Esta cuenta todavía no está activa. Tiene que activarla un administrador."
 
-#: src/splent_io/splent_feature_apikeys/decorators.py:140
+#: src/splent_io/splent_feature_apikeys/decorators.py:196
 msgid "Scope not allowed for this token"
 msgstr "Este token no tiene permiso para ese ámbito"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:28
+#: src/splent_io/splent_feature_apikeys/forms.py:29
 msgid "Say in how many days the token expires"
 msgstr "Indica en cuántos días caduca el token"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:39
+#: src/splent_io/splent_feature_apikeys/forms.py:48
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:55
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:27
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:42
 msgid "Name"
 msgstr "Nombre"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:41
+#: src/splent_io/splent_feature_apikeys/forms.py:50
 msgid "Something that tells you later what this token is for"
 msgstr "Algo que te recuerde más adelante para qué sirve este token"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:44
+#: src/splent_io/splent_feature_apikeys/forms.py:53
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:57
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:30
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:44
 msgid "Scopes"
 msgstr "Ámbitos"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:52
+#: src/splent_io/splent_feature_apikeys/forms.py:61
 msgid "Pick at least one scope"
 msgstr "Elige al menos un ámbito"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:55
+#: src/splent_io/splent_feature_apikeys/forms.py:66
+msgid "Limit it to"
+msgstr "Limitarlo a"
+
+#: src/splent_io/splent_feature_apikeys/forms.py:71
+msgid ""
+"Tick none for a token that reaches all of them. A token limited to some "
+"reaches those alone, whatever its scopes."
+msgstr ""
+"No marques ninguno para un token que llegue a todos. Un token limitado a "
+"algunos solo llega a esos, tenga los permisos que tenga."
+
+#: src/splent_io/splent_feature_apikeys/forms.py:76
 msgid "Expires in days"
 msgstr "Caduca en días"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:56
+#: src/splent_io/splent_feature_apikeys/forms.py:77
 msgid "Create token"
 msgstr "Crear token"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:63
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:90
+#: src/splent_io/splent_feature_apikeys/forms.py:84
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:98
 msgid "Revoke"
 msgstr "Revocar"
 
-#: src/splent_io/splent_feature_apikeys/forms.py:70
+#: src/splent_io/splent_feature_apikeys/forms.py:91
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:45
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:20
 msgid "Revoke all"
 msgstr "Revocar todos"
 
-#: src/splent_io/splent_feature_apikeys/routes.py:164
+#: src/splent_io/splent_feature_apikeys/routes.py:175
 msgid "Too many failed attempts. Wait a few minutes and try again."
 msgstr "Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:201
+#: src/splent_io/splent_feature_apikeys/routes.py:212
 #, python-brace-format
 msgid "The request body is larger than the {limit} KB limit."
 msgstr "El cuerpo de la petición supera el límite de {limit} KB."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:211
+#: src/splent_io/splent_feature_apikeys/routes.py:222
 msgid "The request body must be a JSON object"
 msgstr "El cuerpo de la petición tiene que ser un objeto JSON"
 
-#: src/splent_io/splent_feature_apikeys/routes.py:227
+#: src/splent_io/splent_feature_apikeys/routes.py:238
 #, python-brace-format
 msgid "The e-mail address is longer than {limit} characters."
 msgstr "La dirección de correo supera los {limit} caracteres."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:268
+#: src/splent_io/splent_feature_apikeys/routes.py:279
 msgid "Invalid email or password"
 msgstr "Email o contraseña incorrectos"
 
-#: src/splent_io/splent_feature_apikeys/routes.py:292
+#: src/splent_io/splent_feature_apikeys/routes.py:304
 #, python-brace-format
 msgid ""
 "Confirm your email address on the site before creating a token that can "
@@ -143,7 +159,7 @@ msgstr ""
 "pueda escribir ({scopes}). Mientras tanto puedes crear un token que solo "
 "lea."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:307
+#: src/splent_io/splent_feature_apikeys/routes.py:319
 #, python-format
 msgid ""
 "This account already holds %(limit)s active tokens, the most it may. "
@@ -152,31 +168,31 @@ msgstr ""
 "Esta cuenta ya tiene %(limit)s tokens activos, el máximo que puede tener."
 " Revoca en el sitio uno que ya no uses y vuelve a pedirlo."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:427
-#: src/splent_io/splent_feature_apikeys/routes.py:446
-#: src/splent_io/splent_feature_apikeys/routes.py:492
+#: src/splent_io/splent_feature_apikeys/routes.py:478
+#: src/splent_io/splent_feature_apikeys/routes.py:497
+#: src/splent_io/splent_feature_apikeys/routes.py:543
 msgid "The request could not be verified. Try again."
 msgstr "No se ha podido verificar la petición. Inténtalo de nuevo."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:429
+#: src/splent_io/splent_feature_apikeys/routes.py:480
 msgid "Token revoked."
 msgstr "Token revocado."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:432
+#: src/splent_io/splent_feature_apikeys/routes.py:483
 msgid "That token does not exist, is not yours, or is already revoked."
 msgstr "Ese token no existe, no es tuyo o ya está revocado."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:450
+#: src/splent_io/splent_feature_apikeys/routes.py:501
 #, python-format
 msgid "%(count)s token(s) revoked."
 msgstr "%(count)s token(s) revocado(s)."
 
-#: src/splent_io/splent_feature_apikeys/routes.py:497
+#: src/splent_io/splent_feature_apikeys/routes.py:548
 #, python-format
 msgid "%(count)s token(s) of %(email)s revoked."
 msgstr "%(count)s token(s) de %(email)s revocado(s)."
 
-#: src/splent_io/splent_feature_apikeys/services.py:620
+#: src/splent_io/splent_feature_apikeys/services.py:709
 msgid ""
 "These API tokens of your account expire soon. Whatever uses them stops "
 "working then:"
@@ -184,12 +200,12 @@ msgstr ""
 "Estos tokens de API de tu cuenta caducan pronto. Lo que los use dejará de"
 " funcionar entonces:"
 
-#: src/splent_io/splent_feature_apikeys/services.py:629
+#: src/splent_io/splent_feature_apikeys/services.py:718
 #, python-format
 msgid "- %(name)s (%(prefix)s...), on %(when)s"
 msgstr "- %(name)s (%(prefix)s...), el %(when)s"
 
-#: src/splent_io/splent_feature_apikeys/services.py:638
+#: src/splent_io/splent_feature_apikeys/services.py:727
 msgid ""
 "A token cannot be renewed. Create a new one before then and put it where "
 "the old one is used:"
@@ -197,7 +213,7 @@ msgstr ""
 "Un token no se puede renovar. Crea uno nuevo antes de esa fecha y ponlo "
 "donde se usa el antiguo:"
 
-#: src/splent_io/splent_feature_apikeys/services.py:643
+#: src/splent_io/splent_feature_apikeys/services.py:732
 msgid "Your API tokens expire soon"
 msgstr "Tus tokens de API caducan pronto"
 
@@ -243,31 +259,31 @@ msgid "Token"
 msgstr "Token"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:58
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:45
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:46
 msgid "Created"
 msgstr "Creado"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:59
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:37
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:46
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:42
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:47
 msgid "Expires"
 msgstr "Caduca"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:60
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:47
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:48
 msgid "Last used"
 msgstr "Último uso"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:61
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:48
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:49
 msgid "State"
 msgstr "Estado"
 
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:75
 #: src/splent_io/splent_feature_apikeys/templates/apikeys/admin.html:76
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:42
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:69
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:76
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:47
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:77
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:84
 msgid "Never"
 msgstr "Nunca"
 
@@ -299,7 +315,12 @@ msgstr "Copiado"
 msgid "Copy"
 msgstr "Copiar"
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:47
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:38
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:45
+msgid "Limited to"
+msgstr "Limitado a"
+
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/created.html:52
 msgid "Back to my tokens"
 msgstr "Volver a mis tokens"
 
@@ -324,12 +345,16 @@ msgstr ""
 msgid "New token"
 msgstr "Nuevo token"
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:88
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:69
+msgid "Everything"
+msgstr "Todo"
+
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:96
 #, python-format
 msgid "Revoke %(name)s? Anything that uses it stops working at once."
 msgstr "¿Revocar %(name)s? Lo que lo use dejará de funcionar en ese momento."
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:101
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/index.html:109
 msgid "You have no tokens yet. Create one to use the splent command line."
 msgstr ""
 "Todavía no tienes ningún token. Crea uno para usar la línea de comandos "
@@ -383,17 +408,17 @@ msgstr "Portátil"
 msgid "Needs a confirmed email address."
 msgstr "Necesita una dirección de correo confirmada."
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:58
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:80
 #, python-format
 msgid "At most %(days)s days. Leave it empty for a token that never expires."
 msgstr "Como mucho %(days)s días. Déjalo vacío para un token que no caduque nunca."
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:60
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:82
 #, python-format
 msgid "At most %(days)s days."
 msgstr "Como mucho %(days)s días."
 
-#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:70
+#: src/splent_io/splent_feature_apikeys/templates/apikeys/new.html:92
 msgid "Cancel"
 msgstr "Cancelar"
 

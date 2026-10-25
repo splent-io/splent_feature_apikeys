@@ -48,7 +48,7 @@ This feature registers `read_spl` and `write_spl` itself, the scopes of the
 SPLENT command line.
 
 ```python
-register_api_scope(name, label=None, order=100, *, default=True, writes=None)
+register_api_scope(name, label=None, order=100, *, default=True, writes=None, alias_of=None)
 ```
 
 | Argument  | What it does |
@@ -57,6 +57,7 @@ register_api_scope(name, label=None, order=100, *, default=True, writes=None)
 | `order`   | Lower orders are listed first. Equal orders keep the order of registration |
 | `default` | `False` keeps the scope out of what a caller gets without choosing, while it is still offered |
 | `writes`  | Whether it lets a token change things. `None` takes it from `default`: a scope that is no default writes. `write_spl` stays a default and says `writes=True` |
+| `alias_of` | The scopes an alias stands for (see [Aliases](#aliases)) |
 
 Registering a name again replaces its label, order, default and writes.
 
@@ -114,6 +115,69 @@ that asks for nothing that is offered is refused rather than silently
 producing a token that can do nothing. Narrowing the offer later never
 breaks a token already issued, because a token keeps the scopes it was
 minted with.
+
+### Aliases
+
+A feature that splits a scope into finer ones keeps the old name as an
+alias, so the tokens issued under it, and the clients written against it,
+keep working. dataset_api does it for uvlhub 2.12's scopes:
+
+```python
+register_api_scope("datasets:read", _l("Read datasets, their versions and files"))
+register_api_scope("datasets:publish", _l("Publish datasets..."), default=False)
+register_api_scope(
+    "write_dataset",
+    _l("Upload, publish and version datasets"),
+    alias_of=["datasets:write", "datasets:publish", "datasets:transfer", "datasets:delete"],
+)
+```
+
+- **A token that carries an alias has every scope it stands for.**
+  `require_token("datasets:publish")` lets a key with `write_dataset` in.
+- **A caller that asks for an alias is granted what it stands for**, never
+  the alias: `{"scopes": ["write_dataset"]}` mints a token with the four.
+- **A setting that names an alias names what it stands for**:
+  `APIKEYS_SCOPES = ["read_dataset", "write_dataset"]` offers the five
+  `datasets:*` scopes, and `APIKEYS_DEFAULT_SCOPES = ["read_dataset"]`
+  grants `datasets:read`.
+- An alias is never offered on the form, and writes when one of the scopes
+  it stands for does.
+
+`scopes.expand_scopes(names)` gives the names with what each alias stands
+for, and `scopes.granted(scopes, required)` whether they hold `required`.
+
+## Limiting a token to some resources
+
+A scope says what a token may do; a restriction says to what. The feature
+whose routes act on a kind of resource registers it, with the choices an
+account has:
+
+```python
+from splent_io.splent_feature_apikeys.resources import register_api_resource
+
+register_api_resource("dataset", _l("Datasets"), choices=lambda user: [(4, "My model")])
+```
+
+The token form then lists those choices under "Limit it to", and
+`POST /api/v1/auth/tokens` takes `"resources": {"dataset": [4]}`. Each id
+must be one of the account's choices. Ticking none, or sending none, gives a
+token that reaches whatever its owner does, as every token did before. The
+token page shows what each one is limited to, and the JSON API says it
+(`resources`, empty when it is limited to nothing).
+
+The feature asks, as it acts:
+
+```python
+from splent_io.splent_feature_apikeys.resources import token_allows
+
+if not token_allows(g.api_token, "dataset", dataset.id, dataset.lineage_root_id):
+    ...  # 403
+```
+
+Any of the ids given counts, so a resource that goes by several (a version
+and its lineage) is reached through any. The rows are in `api_token_resource`
+(migration `apikeys0003_resources`), one per resource, and go with their
+token.
 
 ## The service
 
@@ -177,6 +241,23 @@ def publish():
 token is one of several ways in, call `resolve_token(scope)` directly: it
 returns `(api_token, None)` or `(None, (response, status))`. `bearer_token()`
 tells whether the request presents a token at all, without checking it.
+
+A route that serves what anyone may read takes `public=True`:
+
+```python
+@some_bp.route("/api/v1/reports/<int:report_id>")
+@require_token("read_reports", public=True)
+def report(report_id):
+    g.api_user  # None for a caller without a token
+```
+
+A caller without a token gets through as nobody, and the route answers what
+a visitor may see. Its calls are counted per address, in auth's shared table
+as the failed logins are, and past `APIKEYS_PUBLIC_READS_PER_MINUTE` a call
+is answered `429` with `{"code": "rate_limited"}` and `Retry-After`. A
+product that sets it to 0 asks every caller for a token. A caller that
+presents a token is checked as on any route: one that is not valid is
+refused, never taken for nobody, and it is never counted.
 
 A token travels in `Authorization: Bearer <token>`. Clients written against
 another convention can send it raw in a header the product names in
@@ -430,6 +511,7 @@ does.
 | `APIKEYS_SCOPES`               | `[]`    | Registered scopes the product offers, empty for all |
 | `APIKEYS_DEFAULT_SCOPES`       | `[]`    | Scopes granted when none are asked for, empty for every offered default |
 | `APIKEYS_HEADER_ALIASES`       | `[]`    | Extra headers that carry the raw token |
+| `APIKEYS_PUBLIC_READS_PER_MINUTE` | 60   | Calls a client without a token makes each minute from one address to a public route; 0 asks every caller for a token |
 
 All of them have working defaults, so the feature needs no `.env` entry.
 A default life longer than the longest one stops the start.

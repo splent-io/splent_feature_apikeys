@@ -338,3 +338,81 @@ def test_an_unknown_scope_is_taken_to_write():
         "nobody_registered_this",
         "write_spl",
     ]
+
+
+# ── Aliases ──────────────────────────────────────────────────────────────────
+#
+# The name an older API gave what a feature now splits into finer scopes
+# (uvlhub 2.12's read_dataset and write_dataset, dataset_api's datasets:*).
+
+
+@pytest.fixture
+def split_reports(isolated_scopes, offer_everything):
+    register_api_scope("reports:read", "Read reports")
+    register_api_scope("reports:write", "Write reports", default=False)
+    register_api_scope("reports:publish", "Publish reports", default=False)
+    register_api_scope("read_reports", "Read (old)", alias_of=["reports:read"])
+    register_api_scope(
+        "write_reports", "Write (old)", alias_of=["reports:write", "reports:publish"]
+    )
+    return isolated_scopes
+
+
+def test_a_token_with_an_alias_has_what_it_stands_for(split_reports):
+    from splent_io.splent_feature_apikeys.models import ApiToken
+
+    token = ApiToken(scopes="read_reports,write_reports")
+
+    assert token.has_scope("reports:publish")
+    assert token.has_scope("reports:read")
+    assert token.has_scope("write_reports")
+    assert not ApiToken(scopes="read_reports").has_scope("reports:write")
+
+
+def test_an_alias_is_never_offered_on_its_own(split_reports):
+    assert "read_reports" not in offered_scopes()
+    assert "reports:read" in offered_scopes()
+    assert "read_reports" in registered_scopes()
+    assert ("read_reports", "Read (old)") not in scope_choices()
+
+
+def test_asking_for_an_alias_asks_for_what_it_stands_for(split_reports):
+    assert clean_scopes(["write_reports"]) == ["reports:write", "reports:publish"]
+
+
+def test_a_setting_that_names_an_alias_names_what_it_stands_for(
+    split_reports, test_app, monkeypatch
+):
+    monkeypatch.setitem(
+        test_app.config, "APIKEYS_SCOPES", ["read_reports", "write_reports"]
+    )
+    monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", ["read_reports"])
+
+    assert offered_scopes() == ["reports:read", "reports:write", "reports:publish"]
+    assert default_scopes() == ["reports:read"]
+
+
+def test_an_alias_writes_when_what_it_stands_for_does(split_reports):
+    assert scope_writes("write_reports") is True
+    assert scope_writes("read_reports") is False
+
+
+def test_mint_never_stores_an_alias(split_reports):
+    from types import SimpleNamespace
+
+    service = make_service()
+    service.repository.create.side_effect = (
+        lambda commit=True, **fields: SimpleNamespace(**fields)
+    )
+
+    row, _plaintext = service.mint(
+        SimpleNamespace(id=1), "old client", ["read_reports"], 30
+    )
+
+    assert row.scopes == "reports:read"
+
+
+@pytest.mark.parametrize("alias_of", [[], ["read_itself"]])
+def test_an_alias_stands_for_something_else(isolated_scopes, alias_of):
+    with pytest.raises(ValueError):
+        register_api_scope("read_itself", alias_of=alias_of)

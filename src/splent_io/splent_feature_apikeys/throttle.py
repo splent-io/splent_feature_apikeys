@@ -45,6 +45,7 @@ from splent_io.splent_feature_auth.throttle import (
 
 __all__ = [
     "DEFAULT_MAX_KEYS",
+    "PUBLIC_WINDOW_SECONDS",
     "CredentialThrottle",
     "SharedThrottle",
     "SlidingWindowThrottle",
@@ -53,6 +54,7 @@ __all__ = [
     "bucket_key",
     "configure_from_app",
     "credential_throttle",
+    "public_throttle",
     "source_throttle",
 ]
 
@@ -84,6 +86,16 @@ account_throttle = SharedThrottle("apikeys.account", max_attempts=20)
 #: so it sits far above a NAT's honest traffic, as auth's does.
 source_throttle = SharedThrottle("apikeys.source", max_attempts=200)
 
+#: The calls a client without a token makes from one address to the routes
+#: that answer one (``require_token(..., public=True)``: the published data
+#: of an API). Every such call counts, not only a failed one, so it is the
+#: same machinery spent per call; APIKEYS_PUBLIC_READS_PER_MINUTE is its
+#: budget, over a minute. A caller with a token is never counted here.
+PUBLIC_WINDOW_SECONDS = 60
+public_throttle = SharedThrottle(
+    "apikeys.public", max_attempts=60, window_seconds=PUBLIC_WINDOW_SECONDS
+)
+
 
 def configure_from_app(app) -> None:
     window = app.config.get("APIKEYS_LOGIN_WINDOW_SECONDS", 300)
@@ -102,3 +114,7 @@ def configure_from_app(app) -> None:
     source_throttle.max_attempts = app.config.get("APIKEYS_MAX_ADDRESS_ATTEMPTS", 200)
     source_throttle.window_seconds = window
     source_throttle.max_keys = max_keys
+
+    public_throttle.max_attempts = app.config.get("APIKEYS_PUBLIC_READS_PER_MINUTE", 60)
+    public_throttle.window_seconds = PUBLIC_WINDOW_SECONDS
+    public_throttle.max_keys = max_keys

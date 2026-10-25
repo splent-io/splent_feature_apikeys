@@ -30,9 +30,14 @@
                 <dt class="col-sm-3">{{ _('Scopes') }}</dt>
                 <dd class="col-sm-9">
                     {% for scope in api_token.scope_list %}
-                        <span class="badge bg-light text-dark">{{ scope }}</span>
+                        <span class="badge bg-light text-dark" title="{{ scope_label(scope) }}">{{ scope }}</span>
                     {% endfor %}
                 </dd>
+
+                {% if api_token.id in restrictions %}
+                    <dt class="col-sm-3">{{ _('Limited to') }}</dt>
+                    <dd class="col-sm-9">{{ restrictions[api_token.id] | join(', ') }}</dd>
+                {% endif %}
 
                 <dt class="col-sm-3">{{ _('Expires') }}</dt>
                 <dd class="col-sm-9">

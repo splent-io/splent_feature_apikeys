@@ -43,6 +43,26 @@ The registry only governs what can be GRANTED. A token keeps the scopes it
 was minted with, and ``require_token`` checks those, so narrowing the offer
 later never breaks a token that is already in use.
 
+A scope can also be an ALIAS: the name an older API gave what its feature
+now splits into finer scopes. It stands for them, in three places::
+
+    register_api_scope("datasets:read", _l("Read datasets and their files"))
+    register_api_scope(
+        "read_dataset", _l("Read datasets (uvlhub 2)"), alias_of=["datasets:read"]
+    )
+
+- A token that carries the alias has every scope it stands for, so a key
+  issued under the old name keeps working on the routes that ask for the
+  new ones.
+- A caller that asks for the alias is granted what it stands for, never the
+  alias itself, so a client written against the old names still gets a
+  token.
+- A product that names the alias in APIKEYS_SCOPES or APIKEYS_DEFAULT_SCOPES
+  names what it stands for, so its settings keep meaning what they meant.
+
+An alias is never offered on the form, and writes when one of the scopes it
+stands for does.
+
 NOTE: like the framework's registries, _scopes is populated once at app
 startup (init_feature) and read-only during request handling. Registering
 the same name again replaces its label, order and default, which is the
@@ -68,6 +88,8 @@ class ApiScope(NamedTuple):
     seq: int
     default: bool = True
     writes: bool = False
+    # What an alias stands for; empty for a scope that is no alias.
+    stands_for: tuple[str, ...] = ()
 
 
 _scopes: dict[str, ApiScope] = {}
@@ -84,8 +106,9 @@ def register_api_scope(
     *,
     default: bool = True,
     writes: bool | None = None,
+    alias_of=None,
 ) -> None:
-    """Declare a scope a token can be granted.
+    """Declare a scope a token can be granted, or an alias of others.
 
     Args:
         name: what ``require_token`` asks for and what the token stores, for
@@ -105,10 +128,32 @@ def register_api_scope(
             only an account whose address is confirmed is granted it. None,
             the default, takes it from ``default``: a scope that is not a
             default writes.
+        alias_of: the scopes an alias stands for (see the module doc), by
+            name. They need not be registered yet. An alias writes when one
+            of them does, whatever ``default`` and ``writes`` say.
 
     Raises:
-        ValueError: when the name is empty or would break the stored list.
+        ValueError: when a name is empty or would break the stored list, or
+            an alias stands for itself or for nothing.
     """
+    name = _checked_name(name)
+    stands_for = ()
+    if alias_of is not None:
+        if isinstance(alias_of, str):
+            alias_of = [alias_of]
+        stands_for = tuple(dict.fromkeys(_checked_name(item) for item in alias_of))
+        if not stands_for or name in stands_for:
+            raise ValueError(
+                f"The alias {name!r} has to stand for one scope at least, "
+                "other than itself"
+            )
+    known = _scopes.get(name)
+    seq = known.seq if known is not None else next(_sequence)
+    writes = not default if writes is None else bool(writes)
+    _scopes[name] = ApiScope(name, label, order, seq, bool(default), writes, stands_for)
+
+
+def _checked_name(name) -> str:
     name = str(name or "")
     if (
         not name
@@ -119,14 +164,42 @@ def register_api_scope(
         raise ValueError(
             f"An API scope name must be one word with no comma, got {name!r}"
         )
-    known = _scopes.get(name)
-    seq = known.seq if known is not None else next(_sequence)
-    writes = not default if writes is None else bool(writes)
-    _scopes[name] = ApiScope(name, label, order, seq, bool(default), writes)
+    return name
+
+
+def is_alias(name: str) -> bool:
+    """Whether ``name`` was registered as an alias of other scopes."""
+    scope = _scopes.get(name)
+    return scope is not None and bool(scope.stands_for)
+
+
+def expand_scopes(names) -> list[str]:
+    """``names``, each alias among them followed by what it stands for, in
+    the order given and once each. What a token that carries ``names`` may
+    do, and what a caller that asks for them asks for."""
+    expanded: list[str] = []
+
+    def add(name: str) -> None:
+        if name in expanded:
+            return
+        expanded.append(name)
+        scope = _scopes.get(name)
+        for target in scope.stands_for if scope is not None else ():
+            add(target)
+
+    for name in names or ():
+        add(str(name))
+    return expanded
+
+
+def granted(scopes, required: str) -> bool:
+    """Whether a token that carries ``scopes`` has ``required``: among them,
+    or stood for by an alias among them."""
+    return required in expand_scopes(scopes)
 
 
 def registered_scopes() -> list[str]:
-    """Every scope any feature declared, in listing order."""
+    """Every scope any feature declared, its aliases too, in listing order."""
     return [
         scope.name for scope in sorted(_scopes.values(), key=lambda s: (s.order, s.seq))
     ]
@@ -134,9 +207,18 @@ def registered_scopes() -> list[str]:
 
 def scope_writes(name: str) -> bool:
     """Whether the scope lets a token change things. A name no feature
-    registered is taken to write, so nothing unknown slips through."""
+    registered is taken to write, so nothing unknown slips through, and an
+    alias writes when one of the scopes it stands for does."""
     scope = _scopes.get(name)
-    return True if scope is None else scope.writes
+    if scope is None:
+        return True
+    if scope.stands_for:
+        return any(
+            scope_writes(target)
+            for target in expand_scopes(scope.stands_for)
+            if not is_alias(target)
+        )
+    return scope.writes
 
 
 def writing_scopes(scopes) -> list[str]:
@@ -171,18 +253,20 @@ def _setting(key: str) -> list[str]:
 def offered_scopes() -> list[str]:
     """The scopes this product hands out, in listing order.
 
-    Every registered scope, narrowed to APIKEYS_SCOPES when the product sets
-    it. A name in that setting that no feature registered is ignored, and
-    said so in the log, since it usually means a feature is missing from the
+    Every registered scope that is no alias, narrowed to APIKEYS_SCOPES
+    when the product sets it, where an alias names what it stands for. A
+    name in that setting that no feature registered is ignored, and said so
+    in the log, since it usually means a feature is missing from the
     product.
     """
-    registered = registered_scopes()
+    registered = [name for name in registered_scopes() if not is_alias(name)]
     wanted = _setting("APIKEYS_SCOPES")
     if not wanted:
         return registered
     unknown = [name for name in wanted if name not in _scopes]
     if unknown:
         _warn_once("APIKEYS_SCOPES", unknown, "scopes no installed feature registers")
+    wanted = expand_scopes(wanted)
     return [name for name in registered if name in wanted]
 
 
@@ -190,15 +274,17 @@ def default_scopes() -> list[str]:
     """What a caller that does not choose is granted, in listing order.
 
     The offered scopes that were registered as a default, or the offered
-    scopes APIKEYS_DEFAULT_SCOPES names when the product sets it, whatever
-    they were registered with. A default that is not offered is never
-    granted: the setting can only narrow the offer, not widen it.
+    scopes APIKEYS_DEFAULT_SCOPES names when the product sets it (an alias
+    naming what it stands for), whatever they were registered with. A
+    default that is not offered is never granted: the setting can only
+    narrow the offer, not widen it.
     """
     offered = offered_scopes()
     wanted = _setting("APIKEYS_DEFAULT_SCOPES")
     if not wanted:
         return [name for name in offered if _scopes[name].default]
-    stray = [name for name in wanted if name not in offered]
+    wanted = expand_scopes(wanted)
+    stray = [name for name in wanted if name not in offered and not is_alias(name)]
     if stray:
         _warn_once(
             "APIKEYS_DEFAULT_SCOPES", stray, "scopes this product does not offer"
@@ -215,9 +301,10 @@ def clean_scopes(scopes) -> list[str]:
     """Keep the offered scopes, in listing order, without repeats.
 
     Anything else a caller asks for is dropped, so a token can never be
-    granted a scope the product does not hand out.
+    granted a scope the product does not hand out. An alias asks for what it
+    stands for.
     """
-    requested = set(scopes or ())
+    requested = set(expand_scopes(scopes))
     return [scope for scope in offered_scopes() if scope in requested]
 
 

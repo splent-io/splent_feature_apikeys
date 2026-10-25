@@ -50,6 +50,28 @@
                     {% endfor %}
                 </fieldset>
 
+                {% if form.resources.choices %}
+                    <fieldset class="mb-3" data-token-resources>
+                        <legend class="form-label fs-6 mb-1">{{ form.resources.label.text }}</legend>
+                        <div class="form-text mb-2">{{ form.resources.description }}</div>
+                        {% for kind, kind_label in resource_kinds %}
+                            {% set prefix = kind ~ ':' %}
+                            <div class="small text-muted mt-2">{{ kind_label }}</div>
+                            {% for option in form.resources %}
+                                {% if option.data.startswith(prefix) %}
+                                    <div class="form-check">
+                                        {{ option(class="form-check-input") }}
+                                        <label class="form-check-label" for="{{ option.id }}">{{ option.label.text }}</label>
+                                    </div>
+                                {% endif %}
+                            {% endfor %}
+                        {% endfor %}
+                        {% for error in form.resources.errors %}
+                            <div class="text-danger">{{ error }}</div>
+                        {% endfor %}
+                    </fieldset>
+                {% endif %}
+
                 <div class="mb-3">
                     {{ form.ttl_days.label(class="form-label") }}
                     {{ form.ttl_days(class="form-control", min=1, max=max_ttl_days, required=not no_expiry_allowed) }}

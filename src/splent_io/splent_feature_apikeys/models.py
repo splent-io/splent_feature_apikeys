@@ -98,6 +98,18 @@ class ApiToken(db.Model):
     # feature's User model, and shared features are never modified.
     user = db.relationship("User", foreign_keys=[user_id])
 
+    # What the token is limited to, by kind (resources.py). None of a kind:
+    # every resource of that kind its owner may reach. They go with the
+    # token, in the database too (ON DELETE CASCADE), so a bulk delete such
+    # as the purge leaves none behind.
+    resources = db.relationship(
+        "ApiTokenResource",
+        back_populates="token",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ApiTokenResource.id",
+    )
+
     @property
     def scope_list(self) -> list[str]:
         return [scope for scope in self.scopes.split(",") if scope]
@@ -116,7 +128,51 @@ class ApiToken(db.Model):
         return not self.is_revoked and not self.is_expired
 
     def has_scope(self, scope: str) -> bool:
-        return scope in self.scope_list
+        """Whether the token carries ``scope``, or an alias that stands for
+        it (scopes.py): a key issued under an older API's name keeps
+        working on the routes that ask for the finer scopes."""
+        from splent_io.splent_feature_apikeys.scopes import granted
+
+        return granted(self.scope_list, scope)
+
+    def restriction(self, kind: str) -> frozenset[int] | None:
+        """The resources of ``kind`` the token is limited to, or None when
+        it is not limited to any: then it reaches whatever its owner does."""
+        ids = frozenset(r.resource_id for r in self.resources if r.kind == kind)
+        return ids or None
 
     def __repr__(self) -> str:
         return f"ApiToken<{self.id} user={self.user_id} prefix={self.prefix}>"
+
+
+class ApiTokenResource(db.Model):
+    """One resource a token is limited to: a dataset, say, whose kind a
+    feature registered (resources.py). A token with rows of a kind reaches
+    those resources of that kind alone; one with none reaches them all."""
+
+    __tablename__ = "api_token_resource"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "token_id", "kind", "resource_id", name="uq_api_token_resource"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    token_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "api_token.id",
+            ondelete="CASCADE",
+            name="fk_api_token_resource_token_id_api_token",
+        ),
+        nullable=False,
+    )
+    # The kind a feature registered with register_api_resource ("dataset").
+    kind = db.Column(db.String(32), nullable=False)
+    # Its id, as the feature that registered the kind names it.
+    resource_id = db.Column(db.Integer, nullable=False)
+
+    token = db.relationship("ApiToken", back_populates="resources")
+
+    def __repr__(self) -> str:
+        return f"ApiTokenResource<{self.token_id} {self.kind}:{self.resource_id}>"
