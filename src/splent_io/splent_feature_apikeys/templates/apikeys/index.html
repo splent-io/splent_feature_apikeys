@@ -15,7 +15,7 @@
         <div class="d-flex gap-2">
             {% if unrevoked %}
                 <form method="post" action="{{ url_for('apikeys.revoke_all') }}"
-                      onsubmit='return confirm({{ _("Revoke every token of your account? Anything that uses one stops working at once.") | tojson }})'>
+                      data-confirm-tone="danger" data-confirm="{{ _("Revoke every token of your account? Anything that uses one stops working at once.") }}">
                     {{ revoke_all_form.hidden_tag() }}
                     <button type="submit" class="btn btn-outline-danger text-nowrap">{{ _('Revoke all') }}</button>
                 </form>
@@ -93,7 +93,7 @@
                                     <form method="post"
                                           action="{{ url_for('apikeys.revoke', token_id=token.id) }}"
                                           class="d-inline"
-                                          onsubmit='return confirm({{ _("Revoke %(name)s? Anything that uses it stops working at once.", name=token.name) | striptags | tojson }})'>
+                                          data-confirm-tone="danger" data-confirm="{{ _("Revoke %(name)s? Anything that uses it stops working at once.", name=token.name) | striptags }}">
                                         {{ revoke_form.hidden_tag() }}
                                         <button type="submit" class="btn btn-sm btn-outline-danger">{{ _('Revoke') }}</button>
                                     </form>

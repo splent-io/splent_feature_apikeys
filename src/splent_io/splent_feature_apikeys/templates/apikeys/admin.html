@@ -40,7 +40,7 @@
             <h2 class="h5 mb-0">{{ account.email }}</h2>
             {% if tokens | rejectattr('is_revoked') | list %}
                 <form method="post" action="{{ url_for('apikeys.admin_revoke_all', user_id=account.id) }}"
-                      onsubmit='return confirm({{ _("Revoke every token of %(email)s? Anything that uses one stops working at once.", email=account.email) | striptags | tojson }})'>
+                      data-confirm-tone="danger" data-confirm="{{ _("Revoke every token of %(email)s? Anything that uses one stops working at once.", email=account.email) | striptags }}">
                     {{ revoke_all_form.hidden_tag() }}
                     <button type="submit" class="btn btn-outline-danger text-nowrap">{{ _('Revoke all') }}</button>
                 </form>
