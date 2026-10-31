@@ -14,6 +14,7 @@ import pytest
 from splent_io.splent_feature_apikeys.scopes import (
     clean_scopes,
     default_scopes,
+    is_alias,
     offered_scopes,
     register_api_scope,
     registered_scopes,
@@ -113,7 +114,11 @@ def test_without_a_setting_every_registered_scope_is_offered(
 ):
     register_api_scope("read_reports")
 
-    assert offered_scopes() == registered_scopes()
+    # An alias (uvlhub's read_dataset) is offered as what it stands for.
+    assert offered_scopes() == [
+        name for name in registered_scopes() if not is_alias(name)
+    ]
+    assert "read_reports" in offered_scopes()
 
 
 def test_the_setting_offers_only_the_scopes_it_names(
