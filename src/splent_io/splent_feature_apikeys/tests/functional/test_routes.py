@@ -556,34 +556,37 @@ def test_the_new_token_can_be_copied_in_one_click(test_client, developer, passwo
         data={"name": "laptop", "scopes": ["read_spl"], "ttl_days": 30},
     ).get_data(as_text=True)
 
+    # The framework's data-copy-target copies it; the page has no script.
     assert 'id="apikeys-copy"' in created
-    assert "navigator.clipboard" in created
+    assert 'data-copy-target="apikeys-plaintext"' in created
+    assert "onfocus=" not in created
 
 
 def test_revoking_asks_first_and_no_name_can_break_out(
     test_client, developer, password
 ):
-    """The token's name is the developer's own text, so it reaches the
-    confirmation as JSON in a single quoted attribute."""
+    """The token's name is the developer's own text: it reaches the
+    framework's data-confirm as an escaped attribute, and no handler of the
+    page runs it."""
     import html as html_module
-    import json
     import re
 
     _sign_in(test_client, developer, password)
-    hostile = "x'+alert`1`+'"
+    hostile = "x\"'+alert`1`+'<b>"
     test_client.post(
         "/developer/tokens/new",
         data={"name": hostile, "scopes": ["read_spl"], "ttl_days": 30},
     )
 
     page = test_client.get("/developer/tokens").get_data(as_text=True)
-    scripts = [html_module.unescape(m) for m in re.findall(r"onsubmit='([^']*)'", page)]
+    assert "onsubmit=" not in page
+    questions = [
+        html_module.unescape(q) for q in re.findall(r'data-confirm="([^"]*)"', page)
+    ]
     # One per token, besides the one of "Revoke all", which names none.
-    scripts = [script for script in scripts if "every token" not in script]
-    assert len(scripts) == 1
-    call = re.fullmatch(r"return confirm\((\".*\")\)", scripts[0])
-    assert call, scripts[0]
-    assert hostile in json.loads(call.group(1))
+    questions = [q for q in questions if "every token" not in q]
+    assert len(questions) == 1
+    assert hostile in questions[0]
 
 
 def test_the_create_form_refuses_a_token_with_no_scope(

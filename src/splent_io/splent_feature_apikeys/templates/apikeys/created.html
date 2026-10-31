@@ -17,9 +17,10 @@
                 <label class="form-label" for="apikeys-plaintext">{{ _('Token') }}</label>
                 <div class="input-group">
                     <input id="apikeys-plaintext" class="form-control font-monospace" type="text"
-                           value="{{ plaintext }}" readonly onfocus="this.select()">
+                           value="{{ plaintext }}" readonly>
                     <button class="btn btn-outline-secondary" type="button" id="apikeys-copy"
-                            data-copied="{{ _('Copied') }}">{{ _('Copy') }}</button>
+                            data-copy-target="apikeys-plaintext"
+                            data-copied-label="{{ _('Copied') }}">{{ _('Copy') }}</button>
                 </div>
             </div>
 
@@ -54,28 +55,4 @@
         </div>
     </div>
 
-{% endblock %}
-
-{% block scripts %}
-<script>
-    (function () {
-        var button = document.getElementById("apikeys-copy");
-        var field = document.getElementById("apikeys-plaintext");
-        if (!button || !field) return;
-        button.addEventListener("click", function () {
-            var done = function () {
-                var original = button.textContent;
-                button.textContent = button.dataset.copied;
-                setTimeout(function () { button.textContent = original; }, 2000);
-            };
-            if (navigator.clipboard) {
-                navigator.clipboard.writeText(field.value).then(done);
-            } else {
-                field.select();
-                document.execCommand("copy");
-                done();
-            }
-        });
-    })();
-</script>
 {% endblock %}
