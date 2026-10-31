@@ -8,7 +8,7 @@ import secrets
 from datetime import timedelta
 from typing import NamedTuple
 
-from flask import current_app, url_for
+from flask import current_app
 from flask_babel import gettext as _
 
 from splent_io.splent_feature_apikeys.models import (
@@ -35,6 +35,7 @@ from splent_io.splent_feature_apikeys.scopes import (
 )
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import get_all_services, service_proxy
+from splent_framework.urls import external_url_for
 
 logger = logging.getLogger(__name__)
 
@@ -685,7 +686,7 @@ def _tokens_page_url() -> str:
     from the environment, as the deployment names it, and Flask's routing
     is never bound to it."""
     try:
-        return url_for("apikeys.index", _external=True)
+        return external_url_for("apikeys.index")
     except RuntimeError:
         config = current_app.config
         scheme = (
