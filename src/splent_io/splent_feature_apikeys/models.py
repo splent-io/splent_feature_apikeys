@@ -61,6 +61,9 @@ def expiry_from_ttl(ttl_days: int | None) -> datetime | None:
 class ApiToken(db.Model):
     """A personal access token belonging to one user."""
 
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
+
     __tablename__ = "api_token"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -149,6 +152,9 @@ class ApiTokenResource(db.Model):
     """One resource a token is limited to: a dataset, say, whose kind a
     feature registered (resources.py). A token with rows of a kind reaches
     those resources of that kind alone; one with none reaches them all."""
+
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
 
     __tablename__ = "api_token_resource"
     __table_args__ = (
