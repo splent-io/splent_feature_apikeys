@@ -67,6 +67,7 @@ from splent_io.splent_feature_apikeys.throttle import (
     credential_throttle,
     source_throttle,
 )
+from splent_framework.roles import ADMIN_ROLES
 from splent_framework.services.service_locator import service_proxy
 
 api_token_service = service_proxy("ApiTokenService")
@@ -83,9 +84,6 @@ CODE_EMAIL_UNCONFIRMED = "email_unconfirmed"
 # The account holds as many usable tokens as the product allows.
 CODE_TOO_MANY_TOKENS = "too_many_tokens"
 
-# Who may revoke every token of any account, from /admin/tokens. The same
-# administrators as auth's accounts screen.
-ADMIN_ROLES = ("admin",)
 
 #: Longest request body the token endpoint will look at. It carries an e-mail,
 #: a password, a label and a number, so this is generous by two orders of

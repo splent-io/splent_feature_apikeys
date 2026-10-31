@@ -7,10 +7,9 @@ counted, only failures, and a success clears both buckets.
 ONE COUNT FOR THE WHOLE PRODUCT. The counters used to live in each process.
 Behind seventeen gunicorn workers a guesser's attempts were spread across
 seventeen budgets, and forty failures met two refusals in the production
-rehearsal. They are now counted by auth's shared throttle
-(``splent_io.splent_feature_auth.throttle``), in a table of the product's
-database that every worker of every container sees. auth is already a
-dependency of this feature, and its module explains how the count stays
+rehearsal. They are now counted by the framework's shared throttle
+(``splent_framework.ratelimit``), in the table auth names, which every
+worker of every container sees. That module explains how the count stays
 correct under concurrent workers, why only digests are stored, how expired
 rows go without a cron, and how a product that has not run auth's migration
 yet falls back to counting in the process instead of failing.
@@ -35,13 +34,14 @@ address.
 
 from __future__ import annotations
 
-from splent_io.splent_feature_auth.throttle import (
+from splent_framework.ratelimit import (
     DEFAULT_MAX_KEYS,
     SharedThrottle,
     SlidingWindowThrottle,
-    account_identity,
     bucket_key,
 )
+
+from splent_io.splent_feature_auth.throttle import account_identity
 
 __all__ = [
     "DEFAULT_MAX_KEYS",
