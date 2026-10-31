@@ -1,6 +1,6 @@
 <li class="sidebar-item {{ 'active' if request.endpoint and request.endpoint.startswith('apikeys.') else '' }}">
     <a class="sidebar-link" href="{{ url_for('apikeys.index') }}">
-        <i class="align-middle" data-feather="key"></i> <span class="align-middle">{{ _('API tokens') }}</span>
+        {{ icon('key', size=24, class_='align-middle') }} <span class="align-middle">{{ _('API tokens') }}</span>
     </a>
 </li>
 {# Developer links other features add right after the tokens (API docs, a
