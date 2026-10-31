@@ -578,3 +578,7 @@ def admin_revoke_all(user_id):
             "success" if revoked else "info",
         )
     return redirect(url_for("apikeys.admin_tokens", email=account.email))
+
+
+# API v2 of the account and its tokens (api_v2.py), on this blueprint.
+from splent_io.splent_feature_apikeys import api_v2  # noqa: E402,F401

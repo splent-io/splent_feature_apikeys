@@ -23,6 +23,12 @@ with a label and the choices an account has::
 ``user`` may limit a token to: what the token form lists, and what a token
 asked for on the JSON endpoint may name. An id is a whole number.
 
+An API that names its resources by another id than the row's (API v2 names
+a dataset by its public id) registers how to go from one to the other,
+``present(ids)`` answering ``{id: public id}`` and ``resolve(public ids)``
+answering ``{public id: id}``; ``public_restriction`` and ``private_ids``
+use them. A kind without them is named by its id, as text.
+
 The feature then asks, on each request, whether the token reaches the
 resource it is about to act on::
 
@@ -54,6 +60,8 @@ class ApiResourceKind(NamedTuple):
     choices: Callable
     order: int
     seq: int
+    present: Callable | None = None
+    resolve: Callable | None = None
 
 
 _kinds: dict[str, ApiResourceKind] = {}
@@ -63,7 +71,15 @@ _sequence = itertools.count()
 MAX_KIND_LENGTH = 32
 
 
-def register_api_resource(kind: str, label=None, *, choices, order: int = 100):
+def register_api_resource(
+    kind: str,
+    label=None,
+    *,
+    choices,
+    order: int = 100,
+    present: Callable | None = None,
+    resolve: Callable | None = None,
+):
     """Declare a kind of resource a token can be limited to.
 
     Args:
@@ -73,6 +89,9 @@ def register_api_resource(kind: str, label=None, *, choices, order: int = 100):
         choices: ``choices(user)`` → ``[(id, label), ...]``, the resources
             of the kind ``user`` may limit a token to.
         order: lower is listed first on the form.
+        present: ``present(ids)`` → ``{id: public id}``, how an API that
+            names them otherwise names them (see the module doc).
+        resolve: ``resolve(public ids)`` → ``{public id: id}``, its inverse.
 
     Raises:
         ValueError: for a kind that is not one short word.
@@ -90,7 +109,7 @@ def register_api_resource(kind: str, label=None, *, choices, order: int = 100):
         )
     known = _kinds.get(kind)
     seq = known.seq if known is not None else next(_sequence)
-    _kinds[kind] = ApiResourceKind(kind, label, choices, order, seq)
+    _kinds[kind] = ApiResourceKind(kind, label, choices, order, seq, present, resolve)
 
 
 def registered_resources() -> list[ApiResourceKind]:
@@ -205,6 +224,43 @@ def restriction_payload(api_token) -> dict[str, list[int]]:
     for row in api_token.resources:
         payload.setdefault(row.kind, []).append(row.resource_id)
     return payload
+
+
+def public_restriction(api_token) -> dict[str, list[str]]:
+    """What a token is limited to, kind by kind, by the ids API v2 names the
+    resources by (see the module doc)."""
+    payload: dict[str, list[str]] = {}
+    for kind, ids in restriction_payload(api_token).items():
+        found = _kinds.get(kind)
+        names = (found.present(ids) or {}) if found and found.present else {}
+        payload[kind] = [str(names.get(value, value)) for value in ids]
+    return payload
+
+
+def private_ids(requested) -> dict[str, list[int]]:
+    """``{kind: [public id, ...]}``, as API v2 names the resources a token
+    is to be limited to, as the ids the token keeps, for clean_resources to
+    check. Raises ValueError for one no resource has."""
+    if not requested:
+        return {}
+    if not isinstance(requested, dict):
+        raise ValueError("What a token is limited to is an object of lists of ids")
+    translated: dict[str, list[int]] = {}
+    for kind, values in requested.items():
+        if values is None:
+            continue
+        if not isinstance(values, (list, tuple)):
+            raise ValueError(f"The {kind} a token is limited to are a list of ids")
+        found = _kinds.get(str(kind))
+        if found is None or found.resolve is None:
+            translated[str(kind)] = list(values)
+            continue
+        named = found.resolve([str(value) for value in values]) or {}
+        for value in values:
+            if str(value) not in named:
+                raise ValueError(f"{value} is not one of your {kind}")
+        translated[str(kind)] = [named[str(value)] for value in values]
+    return translated
 
 
 def clear_api_resources() -> None:
