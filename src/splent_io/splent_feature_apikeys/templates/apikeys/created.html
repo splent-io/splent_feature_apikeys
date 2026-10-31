@@ -43,7 +43,7 @@
                 <dt class="col-sm-3">{{ _('Expires') }}</dt>
                 <dd class="col-sm-9">
                     {% if api_token.expires_at %}
-                        {{ api_token.expires_at.strftime('%Y-%m-%d %H:%M') }}
+                        {{ api_token.expires_at | time_tag(with_time=True) }}
                     {% else %}
                         {{ _('Never') }}
                     {% endif %}

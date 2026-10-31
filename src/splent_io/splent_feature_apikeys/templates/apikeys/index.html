@@ -69,17 +69,17 @@
                                     <span class="text-muted">{{ _('Everything') }}</span>
                                 {% endif %}
                             </td>
-                            <td>{{ token.created_at.strftime('%Y-%m-%d %H:%M') if token.created_at else '' }}</td>
+                            <td>{{ token.created_at | time_tag(with_time=True) }}</td>
                             <td>
                                 {% if token.expires_at %}
-                                    {{ token.expires_at.strftime('%Y-%m-%d %H:%M') }}
+                                    {{ token.expires_at | time_tag(with_time=True) }}
                                 {% else %}
                                     {{ _('Never') }}
                                 {% endif %}
                             </td>
                             <td>
                                 {% if token.last_used_at %}
-                                    {{ token.last_used_at.strftime('%Y-%m-%d %H:%M') }}
+                                    {{ token.last_used_at | time_tag(with_time=True) }}
                                 {% else %}
                                     {{ _('Never') }}
                                 {% endif %}
