@@ -168,15 +168,168 @@ def _requested_ttl_days(payload):
 # =====================================================================
 
 
-def _too_many(retry_after: int):
-    response = jsonify(
-        error_payload(
-            CODE_RATE_LIMITED,
-            _("Too many failed attempts. Wait a few minutes and try again."),
-        )
+class TokenRefused(Exception):
+    """Why a token was not given for an email and password: the status, the
+    code a client switches on, the message a person reads, the seconds to
+    wait for a 429, and what else the refusal names (``extra``)."""
+
+    def __init__(self, status: int, code: str, message, retry_after=None, **extra):
+        super().__init__(str(message))
+        self.status = status
+        self.code = code
+        self.message = str(message)
+        self.retry_after = retry_after
+        self.extra = extra
+
+    def answer(self):
+        """v1's answer: ``(response, status)``."""
+        response = jsonify({**error_payload(self.code, self.message), **self.extra})
+        if self.retry_after:
+            response.headers["Retry-After"] = str(self.retry_after)
+        return response, self.status
+
+
+def _too_many(retry_after: int) -> TokenRefused:
+    return TokenRefused(
+        429,
+        CODE_RATE_LIMITED,
+        _("Too many failed attempts. Wait a few minutes and try again."),
+        retry_after=retry_after,
     )
-    response.headers["Retry-After"] = str(retry_after)
-    return response, 429
+
+
+def keep_out_of_caches(response):
+    """RFC 6749 section 5.1: nothing between the client and the product may
+    keep a response that carries a token."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
+def exchange_credentials(resources=lambda payload: payload.get("resources")):
+    """The token the request's email and password are exchanged for, as
+    ``(api_token, plaintext)``, or TokenRefused. ``resources(payload)``
+    reads what the token is to be limited to (API v2 names it by its own
+    ids).
+
+    Two buckets, consulted at two different moments, and the order is the
+    whole design (see api_create_token).
+    """
+    # Read before the body is parsed. request.get_json() would allocate
+    # whatever the caller sent first and let this decide about it afterwards.
+    content_length = request.content_length
+    if content_length is not None and content_length > _max_body_bytes():
+        raise TokenRefused(
+            413,
+            CODE_BODY_TOO_LARGE,
+            _("The request body is larger than the {limit} KB limit.").format(
+                limit=_max_body_bytes() // 1024
+            ),
+        )
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        raise TokenRefused(
+            400, CODE_INVALID_REQUEST, _("The request body must be a JSON object")
+        )
+
+    email = str(payload.get("email") or "").strip()
+    password = payload.get("password")
+    password = password if isinstance(password, str) else ""
+
+    if len(email) > MAX_EMAIL_LENGTH:
+        # Refused on its length alone, before it is looked up or counted. An
+        # address this long is not a login attempt, and letting it reach the
+        # throttle is what let a caller choose how much memory a bucket key
+        # took.
+        raise TokenRefused(
+            400,
+            CODE_INVALID_REQUEST,
+            _("The e-mail address is longer than {limit} characters.").format(
+                limit=MAX_EMAIL_LENGTH
+            ),
+        )
+
+    # Fixed length digests, never the caller's own text. The account is the
+    # one the database resolves the address to, so a respelling its
+    # collation equates (an accent, full width) brings no fresh budget.
+    account = account_identity(email)
+    source_key = bucket_key("source", _client_address())
+    address_key = bucket_key("address", _client_address(), account)
+    account_key = bucket_key("account", account)
+
+    retry_after = source_throttle.retry_after(
+        source_key
+    ) or credential_throttle.retry_after(address_key)
+    if retry_after:
+        raise _too_many(retry_after)
+
+    user, reason = api_token_service.authenticate(email, password)
+    if user is None:
+        if reason == ACCOUNT_INACTIVE:
+            # The password was right, so this is not a guessing attempt and it
+            # does not spend either budget.
+            raise TokenRefused(
+                403,
+                CODE_ACCOUNT_INACTIVE,
+                _(
+                    "This account is not active yet. "
+                    "An administrator has to activate it."
+                ),
+            )
+        source_throttle.record_failure(source_key)
+        credential_throttle.record_failure(address_key)
+        account_throttle.record_failure(account_key)
+        account_retry = account_throttle.retry_after(account_key)
+        if account_retry:
+            raise _too_many(account_retry)
+        raise TokenRefused(
+            401, CODE_INVALID_CREDENTIALS, _("Invalid email or password")
+        )
+
+    credential_throttle.clear(address_key)
+    account_throttle.clear(account_key)
+
+    # Everything the caller can get wrong raises ValueError with a message
+    # written to be read by the developer who sent the request.
+    try:
+        return api_token_service.mint(
+            user,
+            payload.get("name") or "splent CLI",
+            _requested_scopes(payload.get("scopes")),
+            _requested_ttl_days(payload),
+            resources=resources(payload),
+        )
+    except EmailUnconfirmed as exc:
+        # The right password, so this is no guess: the account is asked to
+        # confirm its address on the site, and may still ask for scopes
+        # that only read.
+        raise TokenRefused(
+            403,
+            CODE_EMAIL_UNCONFIRMED,
+            _(
+                "Confirm your email address on the site before creating "
+                "a token that can write ({scopes}). A token that only "
+                "reads can be created meanwhile."
+            ).format(scopes=", ".join(exc.scopes)),
+            scopes=exc.scopes,
+            confirm_url=url_for("auth.confirm_email", _external=True),
+        ) from None
+    except TooManyTokens as exc:
+        raise TokenRefused(
+            409,
+            CODE_TOO_MANY_TOKENS,
+            _(
+                "This account already holds %(limit)s active tokens, "
+                "the most it may. Revoke one it no longer uses on the "
+                "site and ask again.",
+                limit=exc.limit,
+            ),
+            limit=exc.limit,
+            tokens_url=url_for("apikeys.index", _external=True),
+        ) from None
+    except ValueError as exc:
+        raise TokenRefused(400, CODE_INVALID_REQUEST, str(exc)) from None
 
 
 @apikeys_bp.route("/api/v1/auth/tokens", methods=["POST"])
@@ -202,141 +355,14 @@ def api_create_token():
     Checked here, a correct password always wins, and the bucket still refuses
     the guesser.
     """
-    # Read before the body is parsed. request.get_json() would allocate
-    # whatever the caller sent first and let this decide about it afterwards.
-    content_length = request.content_length
-    if content_length is not None and content_length > _max_body_bytes():
-        return jsonify(
-            error_payload(
-                CODE_BODY_TOO_LARGE,
-                _("The request body is larger than the {limit} KB limit.").format(
-                    limit=_max_body_bytes() // 1024
-                ),
-            )
-        ), 413
-
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify(
-            error_payload(
-                CODE_INVALID_REQUEST, _("The request body must be a JSON object")
-            )
-        ), 400
-
-    email = str(payload.get("email") or "").strip()
-    password = payload.get("password")
-    password = password if isinstance(password, str) else ""
-
-    if len(email) > MAX_EMAIL_LENGTH:
-        # Refused on its length alone, before it is looked up or counted. An
-        # address this long is not a login attempt, and letting it reach the
-        # throttle is what let a caller choose how much memory a bucket key
-        # took.
-        return jsonify(
-            error_payload(
-                CODE_INVALID_REQUEST,
-                _("The e-mail address is longer than {limit} characters.").format(
-                    limit=MAX_EMAIL_LENGTH
-                ),
-            )
-        ), 400
-
-    # Fixed length digests, never the caller's own text. The account is the
-    # one the database resolves the address to, so a respelling its
-    # collation equates (an accent, full width) brings no fresh budget.
-    account = account_identity(email)
-    source_key = bucket_key("source", _client_address())
-    address_key = bucket_key("address", _client_address(), account)
-    account_key = bucket_key("account", account)
-
-    retry_after = source_throttle.retry_after(
-        source_key
-    ) or credential_throttle.retry_after(address_key)
-    if retry_after:
-        return _too_many(retry_after)
-
-    user, reason = api_token_service.authenticate(email, password)
-    if user is None:
-        if reason == ACCOUNT_INACTIVE:
-            # The password was right, so this is not a guessing attempt and it
-            # does not spend either budget.
-            return jsonify(
-                error_payload(
-                    CODE_ACCOUNT_INACTIVE,
-                    _(
-                        "This account is not active yet. "
-                        "An administrator has to activate it."
-                    ),
-                )
-            ), 403
-        source_throttle.record_failure(source_key)
-        credential_throttle.record_failure(address_key)
-        account_throttle.record_failure(account_key)
-        account_retry = account_throttle.retry_after(account_key)
-        if account_retry:
-            return _too_many(account_retry)
-        return jsonify(
-            error_payload(CODE_INVALID_CREDENTIALS, _("Invalid email or password"))
-        ), 401
-
-    credential_throttle.clear(address_key)
-    account_throttle.clear(account_key)
-
-    # Everything the caller can get wrong raises ValueError with a message
-    # written to be read by the developer who sent the request.
     try:
-        api_token, plaintext = api_token_service.mint(
-            user,
-            payload.get("name") or "splent CLI",
-            _requested_scopes(payload.get("scopes")),
-            _requested_ttl_days(payload),
-            resources=payload.get("resources"),
-        )
-    except EmailUnconfirmed as exc:
-        # The right password, so this is no guess: the account is asked to
-        # confirm its address on the site, and may still ask for scopes
-        # that only read.
-        return jsonify(
-            {
-                **error_payload(
-                    CODE_EMAIL_UNCONFIRMED,
-                    _(
-                        "Confirm your email address on the site before creating "
-                        "a token that can write ({scopes}). A token that only "
-                        "reads can be created meanwhile."
-                    ).format(scopes=", ".join(exc.scopes)),
-                ),
-                "scopes": exc.scopes,
-                "confirm_url": url_for("auth.confirm_email", _external=True),
-            }
-        ), 403
-    except TooManyTokens as exc:
-        return jsonify(
-            {
-                **error_payload(
-                    CODE_TOO_MANY_TOKENS,
-                    _(
-                        "This account already holds %(limit)s active tokens, "
-                        "the most it may. Revoke one it no longer uses on the "
-                        "site and ask again.",
-                        limit=exc.limit,
-                    ),
-                ),
-                "limit": exc.limit,
-                "tokens_url": url_for("apikeys.index", _external=True),
-            }
-        ), 409
-    except ValueError as exc:
-        return jsonify(error_payload(CODE_INVALID_REQUEST, str(exc))), 400
+        api_token, plaintext = exchange_credentials()
+    except TokenRefused as refused:
+        return refused.answer()
 
     body = _token_payload(api_token)
     body["token"] = plaintext
-    # RFC 6749 section 5.1: nothing between the CLI and the marketplace may
-    # keep a response that carries a token.
-    response = jsonify(body)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Pragma"] = "no-cache"
-    return response, 201
+    return keep_out_of_caches(jsonify(body)), 201
 
 
 @apikeys_bp.route("/api/v1/auth/whoami", methods=["GET"])

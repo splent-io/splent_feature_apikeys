@@ -25,9 +25,14 @@ translation landed. The codes below are the contract, they are never
 translated, and they are the same strings the CLI's own alias table already
 knew: a client told ``token_revoked`` deletes the dead credential instead of
 advising the developer to ask for a scope they already have.
+
+The check itself is ``check_token``, which says why it refuses (a Refusal)
+without answering: ``resolve_token`` answers it as v1 always did, and API
+v2 as problem+json with its challenge (bearer.py).
 """
 
 from functools import wraps
+from typing import NamedTuple
 
 from flask import current_app, g, jsonify, request
 from flask_babel import gettext as _
@@ -51,6 +56,31 @@ CODE_RATE_LIMITED = "rate_limited"
 def error_payload(code: str, message: str) -> dict:
     """The one shape every refusal in this feature answers with."""
     return {"error": message, "code": code}
+
+
+class Refusal(NamedTuple):
+    """Why a call's token was not taken: the status v1 answers it with, the
+    body it answers (``error``, ``code``, and the ``reason`` of a revoked
+    token) and, for a caller over its budget, the seconds to wait."""
+
+    status: int
+    body: dict
+    retry_after: int | None = None
+
+    @property
+    def code(self) -> str:
+        return self.body["code"]
+
+    @property
+    def message(self) -> str:
+        return str(self.body["error"])
+
+    def answer(self):
+        """v1's answer: ``(response, status)``."""
+        response = jsonify(self.body)
+        if self.retry_after:
+            response.headers["Retry-After"] = str(self.retry_after)
+        return response, self.status
 
 
 def header_aliases() -> list[str]:
@@ -120,31 +150,81 @@ def public_reads_per_minute() -> int:
         return 0
 
 
-def _public_call(budget: int):
+def _public_call(budget: int) -> Refusal | None:
     """Let a caller without a token through to a public route, as nobody:
-    None, or the 429 of an address past ``budget`` calls this minute. The
-    budget is the app's setting now, like every other setting here."""
+    None, or the refusal of an address past ``budget`` calls this minute.
+    The budget is the app's setting now, like every other setting here."""
     from splent_io.splent_feature_apikeys.throttle import bucket_key, public_throttle
 
     public_throttle.max_attempts = budget
     key = bucket_key("public", request.remote_addr or "unknown")
     retry_after = public_throttle.retry_after(key)
     if retry_after:
-        response = jsonify(
+        return Refusal(
+            429,
             error_payload(
                 CODE_RATE_LIMITED,
                 _(
                     "Too many calls without an API token. Wait a minute, or "
                     "send a token."
                 ),
-            )
+            ),
+            retry_after,
         )
-        response.headers["Retry-After"] = str(retry_after)
-        return response, 429
     public_throttle.record_failure(key)
     g.api_token = None
     g.api_user = None
     return None
+
+
+def check_token(required_scope=None, public=False):
+    """Check the token the request presents for ``required_scope``.
+
+    The token is read by :func:`bearer_token`. Answers ``(api_token,
+    None)`` and leaves the token and its owner in flask.g (g.api_token /
+    g.api_user), or ``(None, Refusal)`` saying why it was not taken.
+    ``public``: a request without a token is let through as nobody, (None,
+    None) with g.api_token and g.api_user None, while its address has calls
+    left this minute (see the module doc).
+    """
+    token = bearer_token()
+    if not token:
+        budget = public_reads_per_minute() if public else 0
+        if budget:
+            return None, _public_call(budget)
+        return None, Refusal(
+            401, error_payload(CODE_MISSING_TOKEN, _("Missing API token"))
+        )
+
+    api_token = api_token_service.verify(token)
+    if api_token is None:
+        return None, Refusal(403, _refusal(token))
+
+    owner = api_token.user
+    if owner is None or not owner.active:
+        return None, Refusal(
+            403,
+            error_payload(
+                CODE_ACCOUNT_INACTIVE,
+                _(
+                    "This account is not active yet. "
+                    "An administrator has to activate it."
+                ),
+            ),
+        )
+
+    if required_scope is not None and not api_token.has_scope(required_scope):
+        return None, Refusal(
+            403,
+            error_payload(
+                CODE_INSUFFICIENT_SCOPE, _("Scope not allowed for this token")
+            ),
+        )
+
+    api_token_service.touch(api_token)
+    g.api_token = api_token
+    g.api_user = owner
+    return api_token, None
 
 
 def resolve_token(required_scope=None, public=False):
@@ -162,48 +242,9 @@ def resolve_token(required_scope=None, public=False):
     None) with g.api_token and g.api_user None, while its address has calls
     left this minute (see the module doc).
     """
-    token = bearer_token()
-    if not token:
-        budget = public_reads_per_minute() if public else 0
-        if budget:
-            return None, _public_call(budget)
-        return None, (
-            jsonify(error_payload(CODE_MISSING_TOKEN, _("Missing API token"))),
-            401,
-        )
-
-    api_token = api_token_service.verify(token)
-    if api_token is None:
-        return None, (jsonify(_refusal(token)), 403)
-
-    owner = api_token.user
-    if owner is None or not owner.active:
-        return None, (
-            jsonify(
-                error_payload(
-                    CODE_ACCOUNT_INACTIVE,
-                    _(
-                        "This account is not active yet. "
-                        "An administrator has to activate it."
-                    ),
-                )
-            ),
-            403,
-        )
-
-    if required_scope is not None and not api_token.has_scope(required_scope):
-        return None, (
-            jsonify(
-                error_payload(
-                    CODE_INSUFFICIENT_SCOPE, _("Scope not allowed for this token")
-                )
-            ),
-            403,
-        )
-
-    api_token_service.touch(api_token)
-    g.api_token = api_token
-    g.api_user = owner
+    api_token, refusal = check_token(required_scope, public=public)
+    if refusal is not None:
+        return None, refusal.answer()
     return api_token, None
 
 
