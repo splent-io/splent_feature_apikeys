@@ -896,6 +896,8 @@ def second_worker(test_client):
 
     nav_snapshot = get_nav_items()
     app = get_create_app_in_testing_mode()
+    # A new app reads the product's settings, not what the conftest set on the first.
+    app.config["APIKEYS_REQUIRED_IDENTITY"] = ""
     try:
         yield app
     finally:

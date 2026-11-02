@@ -49,6 +49,9 @@ def inject_config(app):
             "APIKEYS_EXPIRY_NOTICE_DAYS": _days(
                 os.getenv("APIKEYS_EXPIRY_NOTICE_DAYS", "30,7")
             ),
+            # The sign-in provider an account must have linked to create a
+            # new token, such as orcid. Empty, any account may.
+            "APIKEYS_REQUIRED_IDENTITY": os.getenv("APIKEYS_REQUIRED_IDENTITY", ""),
             # Tokens one account may hold that are neither revoked nor
             # expired. 0 turns the cap off.
             "APIKEYS_MAX_ACTIVE_TOKENS": int(
