@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_apikeys"
-version = "0.11.0"
+version = "0.12.0"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -51,12 +51,12 @@ revoke-all = { usage = "EMAIL", help = "Revoke every token of ANY account, by em
 [tool.splent.contract.requires]
 features = ["auth>=1.25.0"]
 features_optional = ["identities", "mail"]
-env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_REQUIRED_IDENTITY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PUBLIC_READS_PER_MINUTE", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PUBLIC_READS_PER_MINUTE", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REQUIRED_IDENTITY", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting", "user-disabled", "user-password-changed"]
 
 [tool.splent.contract.extensible]
 services  = ["ApiTokenService"]
-templates = ["apikeys/admin.html", "apikeys/created.html", "apikeys/index.html", "apikeys/macros.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
+templates = ["apikeys/admin.html", "apikeys/created.html", "apikeys/identity_required.html", "apikeys/index.html", "apikeys/macros.html", "apikeys/new.html", "hooks/sidebar_tokens.html"]
 models    = ["ApiToken", "ApiTokenResource"]
 hooks     = ["apikeys.sidebar.developer", "layout.authenticated_sidebar"]
 routes    = true
