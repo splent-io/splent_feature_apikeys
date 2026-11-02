@@ -55,6 +55,7 @@ from splent_io.splent_feature_apikeys.services import (
     EmailUnconfirmed,
     TooManyTokens,
     default_ttl_days,
+    identity_missing,
     max_ttl_days,
     may_write,
     no_expiry_allowed,
@@ -83,6 +84,8 @@ CODE_BODY_TOO_LARGE = "body_too_large"
 CODE_EMAIL_UNCONFIRMED = "email_unconfirmed"
 # The account holds as many usable tokens as the product allows.
 CODE_TOO_MANY_TOKENS = "too_many_tokens"
+# The account has to link a sign-in provider before creating a token.
+CODE_IDENTITY_REQUIRED = "identity_required"
 
 
 #: Longest request body the token endpoint will look at. It carries an e-mail,
@@ -96,6 +99,18 @@ MAX_BODY_BYTES = 8 * 1024
 #: octets; anything past that is not an address somebody is failing to log in
 #: with.
 MAX_EMAIL_LENGTH = 254
+
+
+def _provider_label(provider: str) -> str:
+    return {"orcid": "ORCID", "github": "GitHub"}.get(provider, provider.title())
+
+
+def _connect_url(provider: str) -> str | None:
+    """Where an account links ``provider``, when the product has that."""
+    endpoint = f"{provider}.connect_{provider}"
+    if endpoint not in current_app.view_functions:
+        return None
+    return url_for(endpoint, _external=True)
 
 
 def _max_body_bytes() -> int:
@@ -288,6 +303,21 @@ def exchange_credentials(resources=lambda payload: payload.get("resources")):
     credential_throttle.clear(address_key)
     account_throttle.clear(account_key)
 
+    # The right password, so this is no guess: the account is told what to do.
+    provider = identity_missing(user)
+    if provider:
+        raise TokenRefused(
+            403,
+            CODE_IDENTITY_REQUIRED,
+            _(
+                "Link your %(provider)s account on the site before creating a "
+                "token. The tokens you already hold keep working.",
+                provider=_provider_label(provider),
+            ),
+            provider=provider,
+            connect_url=_connect_url(provider),
+        )
+
     # Everything the caller can get wrong raises ValueError with a message
     # written to be read by the developer who sent the request.
     try:
@@ -437,6 +467,13 @@ def _keep_the_new_token_to_this_page(response):
 @apikeys_bp.route("/developer/tokens/new", methods=["GET", "POST"])
 @login_required
 def new():
+    provider = identity_missing(current_user)
+    if provider:
+        return render_template(
+            "apikeys/identity_required.html",
+            provider=_provider_label(provider),
+            connect_url=_connect_url(provider),
+        )
     form = ApiTokenForm()
     writes_allowed = may_write(current_user)
     if request.method == "GET":

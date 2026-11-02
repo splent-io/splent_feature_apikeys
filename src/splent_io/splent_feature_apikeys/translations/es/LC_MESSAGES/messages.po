@@ -422,3 +422,18 @@ msgstr "Como mucho %(days)s días."
 msgid "Cancel"
 msgstr "Cancelar"
 
+#, python-format
+msgid "Link your %(provider)s account on the site before creating a token. The tokens you already hold keep working."
+msgstr "Vincula tu cuenta de %(provider)s en el sitio antes de crear un token. Los tokens que ya tienes siguen funcionando."
+
+#, python-format
+msgid "Link your %(provider)s account to create API tokens. The tokens you already hold keep working."
+msgstr "Vincula tu cuenta de %(provider)s para crear tokens de API. Los tokens que ya tienes siguen funcionando."
+
+#, python-format
+msgid "Link %(provider)s"
+msgstr "Vincular %(provider)s"
+
+#, python-format
+msgid "Back to your tokens"
+msgstr "Volver a tus tokens"

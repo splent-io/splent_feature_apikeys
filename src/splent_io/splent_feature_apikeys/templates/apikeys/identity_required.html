@@ -1,0 +1,18 @@
+{% extends shell('app') %}
+
+{% block title %}{{ _('New API token') }}{% endblock %}
+
+{% block content %}
+
+    <h1 class="h2 mb-3"><b>{{ _('New') }}</b> {{ _('API token') }}</h1>
+
+    <div class="alert alert-info" role="status">
+        <p class="mb-2">{{ _('Link your %(provider)s account to create API tokens. The tokens you already hold keep working.', provider=provider) }}</p>
+        {% if connect_url %}
+        <a class="btn btn-primary" href="{{ connect_url }}">{{ _('Link %(provider)s', provider=provider) }}</a>
+        {% endif %}
+    </div>
+
+    <a href="{{ url_for('apikeys.index') }}">{{ _('Back to your tokens') }}</a>
+
+{% endblock %}

@@ -28,6 +28,7 @@ def apikeys_settings(test_app, monkeypatch):
     """
     monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "write_spl"])
     monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
+    monkeypatch.setitem(test_app.config, "APIKEYS_REQUIRED_IDENTITY", "")
     monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", [])
     # The lifecycle as this feature ships it: every token expires, within a
     # year, and a password change or a switch off revokes them.

@@ -50,8 +50,8 @@ revoke-all = { usage = "EMAIL", help = "Revoke every token of ANY account, by em
 
 [tool.splent.contract.requires]
 features = ["auth>=1.25.0"]
-features_optional = ["mail"]
-env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PUBLIC_READS_PER_MINUTE", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+features_optional = ["identities", "mail"]
+env_vars = ["APIKEYS_ALLOW_NO_EXPIRY", "APIKEYS_REQUIRED_IDENTITY", "APIKEYS_DEFAULT_SCOPES", "APIKEYS_DEFAULT_TTL_DAYS", "APIKEYS_EXPIRY_NOTICE_DAYS", "APIKEYS_HEADER_ALIASES", "APIKEYS_LOGIN_WINDOW_SECONDS", "APIKEYS_MAX_ACCOUNT_ATTEMPTS", "APIKEYS_MAX_ACTIVE_TOKENS", "APIKEYS_MAX_ADDRESS_ATTEMPTS", "APIKEYS_MAX_BODY_BYTES", "APIKEYS_MAX_LOGIN_ATTEMPTS", "APIKEYS_MAX_TTL_DAYS", "APIKEYS_PUBLIC_READS_PER_MINUTE", "APIKEYS_PURGE_AFTER_DAYS", "APIKEYS_REVOKE_ON", "APIKEYS_SCOPES", "APIKEYS_THROTTLE_MAX_KEYS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting", "user-disabled", "user-password-changed"]
 
 [tool.splent.contract.extensible]
@@ -77,6 +77,9 @@ APIKEYS_EXPIRY_NOTICE_DAYS = [30, 7]
 # Tokens one account may hold that are neither revoked nor expired. A token
 # asked for past it is refused until the owner revokes one. 0 turns it off.
 APIKEYS_MAX_ACTIVE_TOKENS = 50
+# The sign-in provider an account has to have linked to create a token, such
+# as "orcid". Empty lets any account. The tokens it already holds keep working.
+APIKEYS_REQUIRED_IDENTITY = ""
 # Days a revoked or expired token is kept, so a client that presents it is
 # told why it stopped working, before `splent feature:apikeys purge` removes
 # it.
@@ -133,6 +136,7 @@ APIKEYS_DEFAULT_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivatio
 APIKEYS_MAX_TTL_DAYS = { type = "int", min = 1, max = 365, bind = "derivation", help = "The longest life a token may be given, in days. Not below APIKEYS_DEFAULT_TTL_DAYS." }
 APIKEYS_ALLOW_NO_EXPIRY = { type = "bool", bind = "derivation", help = "Whether a token may be issued that never expires." }
 APIKEYS_EXPIRY_NOTICE_DAYS = { type = "list", items = "int", bind = "derivation", help = "Days before a token expires its owner is mailed, once per threshold. Empty mails nothing." }
+APIKEYS_REQUIRED_IDENTITY = { type = "str", bind = "derivation", help = "The sign-in provider an account has to have linked to create a token, such as orcid. Empty lets any account." }
 APIKEYS_MAX_ACTIVE_TOKENS = { type = "int", min = 0, bind = "derivation", help = "Tokens one account may hold that are neither revoked nor expired. 0 turns the cap off." }
 APIKEYS_PURGE_AFTER_DAYS = { type = "int", min = 1, bind = "deploy", help = "Days a revoked or expired token is kept before the purge command removes it." }
 APIKEYS_REVOKE_ON = { type = "list", choices = ["password_changed", "account_disabled"], bind = "derivation", help = "What happening to an account revokes its tokens." }

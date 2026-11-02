@@ -500,6 +500,7 @@ does.
 | `APIKEYS_ALLOW_NO_EXPIRY` | bool | derivation | false | Whether a token may be issued that never expires |
 | `APIKEYS_EXPIRY_NOTICE_DAYS` | list of int | derivation | `[30, 7]` | Days before the expiry the owner is mailed, once each |
 | `APIKEYS_MAX_ACTIVE_TOKENS` | int, at least `0` | derivation | 50 | Usable tokens per account, 0 for no cap |
+| `APIKEYS_REQUIRED_IDENTITY` | string | derivation | empty | The sign-in provider an account has to have linked to create a token, such as `orcid`, on the form and through the API, which answers `403 identity_required` with `provider` and `connect_url`. The tokens it already holds keep working. Empty lets any account |
 | `APIKEYS_PURGE_AFTER_DAYS` | int, at least `1` | deploy | 90 | Days a revoked or expired token is kept |
 | `APIKEYS_REVOKE_ON` | list of `password_changed`, `account_disabled` | derivation | `["password_changed", "account_disabled"]` | What happening to an account revokes its tokens |
 | `APIKEYS_MAX_LOGIN_ATTEMPTS` | int, at least `0` | deploy | 5 | Failed attempts per address and account in a window |

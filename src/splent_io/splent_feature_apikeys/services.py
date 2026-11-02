@@ -173,6 +173,29 @@ def check_token_lives(app) -> None:
         )
 
 
+def required_identity() -> str:
+    """The provider an account has to have linked to create a token
+    (APIKEYS_REQUIRED_IDENTITY), "" when any account may."""
+    return str(_setting("APIKEYS_REQUIRED_IDENTITY", "") or "").strip().lower()
+
+
+def identity_missing(user) -> str | None:
+    """The provider ``user`` has to link before creating a token, or None.
+
+    Only creating one asks: the tokens an account holds go on working. A
+    product that asks for an identity without the feature that keeps them
+    gets nobody through, rather than everybody.
+    """
+    provider = required_identity()
+    if not provider:
+        return None
+    try:
+        linked = service_proxy("IdentitiesService").identity_of(user.id, provider)
+    except KeyError:
+        linked = None
+    return None if linked else provider
+
+
 def max_active_tokens() -> int:
     """Usable tokens one account may hold (APIKEYS_MAX_ACTIVE_TOKENS), 0
     for no cap."""
