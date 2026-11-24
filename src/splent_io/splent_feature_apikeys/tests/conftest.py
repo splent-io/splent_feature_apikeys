@@ -26,6 +26,15 @@ def apikeys_settings(test_app, monkeypatch):
     see the two scopes it registers itself and the Bearer header alone, and
     the tests of the settings change them on purpose.
     """
+    # They read the messages in English, the language they are written in,
+    # whatever language the product under test serves by default.
+    supported = test_app.config.get("BABEL_SUPPORTED_LOCALES") or ["en"]
+    if isinstance(supported, str):
+        supported = [code.strip() for code in supported.split(",") if code.strip()]
+    if "en" not in supported:
+        supported = [*supported, "en"]
+    monkeypatch.setitem(test_app.config, "BABEL_SUPPORTED_LOCALES", list(supported))
+    monkeypatch.setitem(test_app.config, "BABEL_DEFAULT_LOCALE", "en")
     monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", ["read_spl", "write_spl"])
     monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
     monkeypatch.setitem(test_app.config, "APIKEYS_REQUIRED_IDENTITY", "")
