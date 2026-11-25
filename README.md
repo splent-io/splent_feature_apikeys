@@ -120,7 +120,7 @@ minted with.
 
 A feature that splits a scope into finer ones keeps the old name as an
 alias, so the tokens issued under it, and the clients written against it,
-keep working. dataset_api does it for uvlhub 2.12's scopes:
+keep working. dataset_api does it for version 2.12's scopes:
 
 ```python
 register_api_scope("datasets:read", _l("Read datasets, their versions and files"))
@@ -444,7 +444,7 @@ Both exit with 0 when there is nothing to do.
 ### Keys carried over from another system
 
 `import_token` stores a key another system issued so it keeps working: its
-sha256 and its first 15 characters, whatever it looks like, so uvlhub 2's
+sha256 and its first 15 characters, whatever it looks like, so version 2's
 64 hexadecimal keys are found like a `splent_` token, Bearer or a header
 alias. It keeps the id (`token_id`) and the scopes as given, falls back from
 `created_at` to `last_used_at` and then to `now` (the migration's T0), and
@@ -456,7 +456,7 @@ when it was last used more than `unused_days` before `now`:
 ```python
 api_token_service.import_token(
     key.user_id, key.key,
-    name="uvlhub 2 key", scopes=translated, token_id=key.id,
+    name="version 2 key", scopes=translated, token_id=key.id,
     created_at=key.created_at, last_used_at=key.last_used_at,
     ttl_days=90 if writes else 365, now=T0,
     never_used_grace_days=30, unused_days=365, commit=False,
@@ -479,7 +479,7 @@ from splent_io.splent_feature_apikeys.services import imported_token_fields
 
 fields = imported_token_fields(
     key.user_id, key.key,
-    name="uvlhub 2 key", scopes=translated, token_id=key.id,
+    name="version 2 key", scopes=translated, token_id=key.id,
     created_at=key.created_at, last_used_at=key.last_used_at,
     ttl_days=90 if writes else 365, now=T0,
     never_used_grace_days=30, unused_days=365,

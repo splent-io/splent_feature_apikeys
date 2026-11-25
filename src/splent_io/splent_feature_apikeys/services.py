@@ -262,7 +262,7 @@ def imported_token_fields(
     """The api_token row ApiTokenService.import_token writes for a key
     another system issued, from nothing but these arguments: no app, no
     session, no setting. A migration that writes with SQLAlchemy Core
-    (uvlhub 2's ``api_keys``, decision D12) inserts it as it is, and
+    (version 2's ``api_keys``, decision D12) inserts it as it is, and
     import_token stores exactly this.
 
     Only the digest and the first PREFIX_LENGTH characters of ``key`` are
@@ -461,7 +461,7 @@ class ApiTokenService(BaseService):
     ) -> ApiToken:
         """Carry over a key another system issued, so it keeps working here.
 
-        For a migration (uvlhub 2's ``api_keys``, decision D12). Only the
+        For a migration (version 2's ``api_keys``, decision D12). Only the
         digest and the first PREFIX_LENGTH characters are stored, as for a
         token minted here, whatever the key looks like: a 64 hexadecimal
         key with no ``splent_`` label is found by its prefix all the same.

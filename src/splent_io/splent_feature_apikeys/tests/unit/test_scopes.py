@@ -114,7 +114,7 @@ def test_without_a_setting_every_registered_scope_is_offered(
 ):
     register_api_scope("read_reports")
 
-    # An alias (uvlhub's read_dataset) is offered as what it stands for.
+    # An alias (version 2's read_dataset) is offered as what it stands for.
     assert offered_scopes() == [
         name for name in registered_scopes() if not is_alias(name)
     ]
@@ -348,7 +348,7 @@ def test_an_unknown_scope_is_taken_to_write():
 # ── Aliases ──────────────────────────────────────────────────────────────────
 #
 # The name an older API gave what a feature now splits into finer scopes
-# (uvlhub 2.12's read_dataset and write_dataset, dataset_api's datasets:*).
+# (version 2.12's read_dataset and write_dataset, dataset_api's datasets:*).
 
 
 @pytest.fixture

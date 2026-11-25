@@ -1,9 +1,9 @@
 """imported_token_fields: the row import_token writes, from its arguments.
 
-uvlhub's migrator writes with SQLAlchemy Core and no session (§3.4 of its
-plan), so it could not call import_token and reproduced its rules: the
-digest, the prefix, the date a key without one gets, its expiry, and when
-it is carried over revoked, and why. The rules live in one pure function
+A migration that writes with SQLAlchemy Core and no session could not call
+import_token, and reproduced its rules: the digest, the prefix, the date a
+key without one gets, its expiry, and when it is carried over revoked, and
+why. The rules live in one pure function
 now, which import_token stores as it returns it.
 """
 
@@ -26,15 +26,15 @@ from splent_io.splent_feature_apikeys.services import (
     imported_token_fields,
 )
 
-KEY = "0123456789abcdef" * 4  # uvlhub 2: 64 hexadecimal characters
-# What a dump of uvlhub 2 holds: UTC, without the zone.
+KEY = "0123456789abcdef" * 4  # version 2: 64 hexadecimal characters
+# What a dump of version 2 holds: UTC, without the zone.
 T0 = datetime(2026, 11, 20, 0, 0, 0)
 UTC_T0 = T0.replace(tzinfo=timezone.utc)
 D12 = {"never_used_grace_days": 30, "unused_days": 365}
 
 
 def _fields(**given):
-    given = {"name": "uvlhub 2 key", "scopes": ["read_dataset"], "now": T0, **given}
+    given = {"name": "version 2 key", "scopes": ["read_dataset"], "now": T0, **given}
     return imported_token_fields(7, KEY, **given)
 
 
@@ -44,7 +44,7 @@ def test_it_needs_no_app():
     assert fields == {
         "id": 41,
         "user_id": 7,
-        "name": "uvlhub 2 key",
+        "name": "version 2 key",
         "token_hash": hashlib.sha256(KEY.encode()).hexdigest(),
         "prefix": KEY[:PREFIX_LENGTH],
         "scopes": "read_dataset",
@@ -132,7 +132,7 @@ def test_an_empty_key_is_refused():
 def test_import_token_stores_exactly_what_it_returns(app_ctx, given):
     service = ApiTokenService()
     service.repository = MagicMock()
-    given = {"name": "uvlhub 2 key", "scopes": ["read_dataset"], "now": T0, **given}
+    given = {"name": "version 2 key", "scopes": ["read_dataset"], "now": T0, **given}
     service.import_token(7, KEY, **given)
     stored = service.repository.create.call_args.kwargs
     stored.pop("commit")

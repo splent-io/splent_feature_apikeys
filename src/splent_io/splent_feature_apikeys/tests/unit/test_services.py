@@ -369,13 +369,13 @@ def test_revoke_all_revokes_every_token_not_revoked_yet_with_its_reason():
 
 # ── keys carried over from another system (D12) ──────────────────────
 
-LEGACY_KEY = "0123456789abcdef" * 4  # uvlhub 2: 64 hexadecimal characters
+LEGACY_KEY = "0123456789abcdef" * 4  # version 2: 64 hexadecimal characters
 T0 = utcnow().replace(microsecond=0)
 
 
 def _imported(**fields):
     service = make_service()
-    service.import_token(1, LEGACY_KEY, name="uvlhub 2 key", **fields)
+    service.import_token(1, LEGACY_KEY, name="version 2 key", **fields)
     return service.repository.create.call_args.kwargs
 
 

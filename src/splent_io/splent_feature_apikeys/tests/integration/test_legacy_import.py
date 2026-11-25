@@ -1,6 +1,6 @@
-"""Keys carried over from uvlhub 2 (decision D12) keep working.
+"""Keys carried over from version 2 (decision D12) keep working.
 
-uvlhub 2 kept each key in clear, 64 hexadecimal characters with no label.
+Version 2 kept each key in clear, 64 hexadecimal characters with no label.
 The migration stores what this feature stores for any token, the sha256 of
 the key and its first 15 characters, and a client that sends the key it
 always sent is answered as before, Bearer or X-API-Key. The keys the
@@ -19,14 +19,14 @@ from splent_io.splent_feature_apikeys.services import ApiTokenService
 from splent_framework.db import db
 
 WHOAMI_URL = "/api/v1/auth/whoami"
-# What uvlhub 2's apikeys service generated: secrets.token_hex(32).
+# What version 2's apikeys service generated: secrets.token_hex(32).
 LEGACY_KEY = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 T0 = utcnow().replace(microsecond=0)
 
 
 @pytest.fixture(autouse=True)
 def x_api_key(test_app, monkeypatch):
-    """The header uvlhub 2's clients send the key in."""
+    """The header version 2's clients send the key in."""
     monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", ["X-API-Key"])
 
 
@@ -36,7 +36,7 @@ def _import(app, user, key=LEGACY_KEY, **fields):
         row = ApiTokenService().import_token(
             user.id,
             key,
-            name="uvlhub 2 key",
+            name="version 2 key",
             now=T0,
             never_used_grace_days=30,
             unused_days=365,
@@ -148,7 +148,7 @@ def test_the_row_the_migration_plan_writes_in_sql_authenticates(test_client, dev
             text(
                 "INSERT INTO api_token (id, user_id, name, token_hash, prefix, "
                 "scopes, created_at, expires_at, revoked_at, last_used_at) "
-                "VALUES (77, :user, 'uvlhub 2 key', SHA2(:key, 256), "
+                "VALUES (77, :user, 'version 2 key', SHA2(:key, 256), "
                 "LEFT(:key, 15), 'read_spl,write_spl', :created, :expires, "
                 "NULL, NULL)"
             ),

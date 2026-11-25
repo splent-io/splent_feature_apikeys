@@ -1,9 +1,9 @@
 """A key a migration writes with SQLAlchemy Core, from imported_token_fields,
 is the row import_token writes, and works the same.
 
-uvlhub's migrator loads uvlhub 2's api_keys with Core, never the ORM, so no
-listener of a feature fires during the load. It reproduced import_token's
-rules by hand; it calls imported_token_fields now, and these tests check,
+A migration that loads version 2's api_keys with Core, never the ORM, fires
+no listener of a feature during the load. It reproduced import_token's rules
+by hand; it calls imported_token_fields now, and these tests check,
 row by row on the test database, that the two agree.
 """
 
@@ -20,7 +20,7 @@ from splent_io.splent_feature_apikeys.services import (
     imported_token_fields,
 )
 
-# uvlhub 2's keys, 64 hexadecimal characters, and its dates: UTC, no zone.
+# version 2's keys, 64 hexadecimal characters, and its dates: UTC, no zone.
 T0 = datetime(2026, 11, 20, 0, 0, 0)
 D12 = {"never_used_grace_days": 30, "unused_days": 365}
 
@@ -87,7 +87,7 @@ ROWS = [
 
 def _arguments(row, ttl, token_id):
     return {
-        "name": "uvlhub 2 key",
+        "name": "version 2 key",
         "scopes": row["scopes"],
         "now": T0,
         "created_at": row["created_at"],

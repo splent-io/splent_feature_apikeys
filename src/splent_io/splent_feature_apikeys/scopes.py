@@ -48,7 +48,7 @@ now splits into finer scopes. It stands for them, in three places::
 
     register_api_scope("datasets:read", _l("Read datasets and their files"))
     register_api_scope(
-        "read_dataset", _l("Read datasets (uvlhub 2)"), alias_of=["datasets:read"]
+        "read_dataset", _l("Read datasets (version 2)"), alias_of=["datasets:read"]
     )
 
 - A token that carries the alias has every scope it stands for, so a key
