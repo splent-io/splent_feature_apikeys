@@ -12,7 +12,7 @@ license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
     "pytz>=2024.1",
-    "splent_framework>=1.30.0",
+    "splent_framework>=1.36.0",
 ]
 
 [tool.setuptools]
@@ -150,3 +150,10 @@ APIKEYS_PUBLIC_READS_PER_MINUTE = { type = "int", min = 0, max = 100000, bind = 
 APIKEYS_SCOPES = { type = "list", bind = "derivation", help = "The registered scopes this product hands out. Empty offers every one." }
 APIKEYS_DEFAULT_SCOPES = { type = "list", bind = "derivation", help = "What a token gets when its creator does not choose. Empty grants the offered scopes registered as a default." }
 APIKEYS_HEADER_ALIASES = { type = "list", pattern = "[A-Za-z0-9!#$%&'*+.^_`|~-]+", bind = "derivation", help = "Request headers besides Authorization: Bearer that carry the raw token." }
+
+# The periodic jobs of the feature, run by the product's app (the framework's
+# scheduler). A product moves one, changes its timeout or turns it off in
+# its own [tool.splent.schedule], by the job's id (apikeys.<job>).
+[tool.splent.schedule]
+notify-expiring = { command = "notify-expiring", cron = "40 3 * * *", timeout = 1800, help = "Mail the owners of the tokens about to expire." }
+purge = { command = "purge", cron = "50 3 * * 0", timeout = 1800, help = "Delete the tokens revoked or expired long ago." }

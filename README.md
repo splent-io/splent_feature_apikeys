@@ -431,14 +431,13 @@ built from `SERVER_NAME` and `PREFERRED_URL_SCHEME` in the environment.
 `APIKEYS_PURGE_AFTER_DAYS` ago. Until then a client presenting one is told
 it was revoked or expired; afterwards it is an unknown token.
 
-Neither runs by itself. Schedule them on the host, as the user the app runs
-as: the notices once a day, so no threshold is missed by more than a day,
-and the purge once a week:
-
-```
-40 3 * * * docker exec -u splent <product>_web_deploy splent feature:apikeys notify-expiring
-50 3 * * 0 docker exec -u splent <product>_web_deploy splent feature:apikeys purge
-```
+They are the feature's periodic jobs `apikeys.notify-expiring`, daily at
+03:40, so no threshold is missed by more than a day, and `apikeys.purge`,
+on Sundays at 03:50, declared in `[tool.splent.schedule]`: the product's
+app runs them (the framework's scheduler, in the production profile), so
+nothing is set up on the host. The product moves one, changes its timeout
+or turns it off in its own `[tool.splent.schedule]`, and
+`splent schedule:list` shows when each runs next and how it last ended.
 
 Both exit with 0 when there is nothing to do.
 
