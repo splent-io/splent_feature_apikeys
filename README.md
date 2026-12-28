@@ -280,6 +280,14 @@ curl https://<product>/api/v1/auth/whoami -H "X-API-Key: splent_..."
 | POST   | `/api/v1/auth/tokens`           | email + password  |
 | GET    | `/api/v1/auth/whoami`           | Bearer token      |
 | DELETE | `/api/v1/auth/tokens/current`   | Bearer token      |
+| GET    | `/api/v2/me`                    | Bearer token      |
+| POST   | `/api/v2/tokens`                | email + password  |
+| GET    | `/api/v2/tokens`                | Bearer token with `tokens:manage` |
+| GET, DELETE | `/api/v2/tokens/<id>`      | Bearer token, for itself. With `tokens:manage`, any of its account |
+
+`tokens:manage` is never a default: a token gets it only when its creator
+asks for it. Without it, a token that leaks cannot list or revoke the
+account's other tokens.
 
 ```bash
 curl -X POST https://<product>/api/v1/auth/tokens \

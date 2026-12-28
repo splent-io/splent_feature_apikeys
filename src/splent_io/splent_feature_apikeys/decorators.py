@@ -177,6 +177,14 @@ def _public_call(budget: int) -> Refusal | None:
     return None
 
 
+def scope_refusal() -> Refusal:
+    """The refusal of a token that is good, without the scope of the call."""
+    return Refusal(
+        403,
+        error_payload(CODE_INSUFFICIENT_SCOPE, _("Scope not allowed for this token")),
+    )
+
+
 def check_token(required_scope=None, public=False):
     """Check the token the request presents for ``required_scope``.
 
@@ -214,12 +222,7 @@ def check_token(required_scope=None, public=False):
         )
 
     if required_scope is not None and not api_token.has_scope(required_scope):
-        return None, Refusal(
-            403,
-            error_payload(
-                CODE_INSUFFICIENT_SCOPE, _("Scope not allowed for this token")
-            ),
-        )
+        return None, scope_refusal()
 
     api_token_service.touch(api_token)
     g.api_token = api_token

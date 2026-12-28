@@ -9,8 +9,10 @@
   answer to give it back would keep the token, which is stored nowhere.
 - ``GET`` and ``DELETE /tokens/{id}``: one of them, and its revocation.
 
-Every token of the account reads and revokes them, whatever its scopes,
-as v1's whoami and logout take any token. Errors are problem+json, and a
+A token reads and revokes itself, whatever its scopes, as v1's whoami and
+logout take any token. The account's other tokens take ``tokens:manage``: a
+token that leaks from a script must not list the rest nor switch them off.
+Errors are problem+json, and a
 token is the caller's Bearer (bearer.py). A token is named by its id, as
 text; what it is limited to, by the ids API v2 names those resources by
 (resources.public_restriction: a dataset's public id).
@@ -31,7 +33,11 @@ from splent_framework.managers.csrf_manager import exempt
 from sqlalchemy import and_, or_
 
 from splent_io.splent_feature_apikeys import apikeys_bp
-from splent_io.splent_feature_apikeys.bearer import bearer_required, challenge
+from splent_io.splent_feature_apikeys.bearer import (
+    bearer_required,
+    challenge,
+    require_scope,
+)
 from splent_io.splent_feature_apikeys.models import ApiToken, as_utc, utcnow
 from splent_io.splent_feature_apikeys.resources import (
     private_ids,
@@ -46,6 +52,9 @@ from splent_io.splent_feature_apikeys.routes import (
 PREFIX = "/api/v2"
 TOKENS_TAG = ["Tokens"]
 STATES = ("active", "expired", "revoked")
+
+#: What a token needs to see and revoke the other tokens of its account.
+MANAGE_TOKENS = "tokens:manage"
 
 
 def utc(value) -> str | None:
@@ -138,6 +147,11 @@ _REFUSED = {
     "403": "Its account is not active (account_inactive)",
 }
 
+_MANAGED = {
+    "403": "Its account is not active (account_inactive), or another token is "
+    "asked for without the scope tokens:manage (insufficient_scope)",
+}
+
 
 def _operation(summary: str, responses: dict, *, token=True, **more) -> dict:
     declared = {"tags": TOKENS_TAG, "summary": summary, **more}
@@ -220,7 +234,7 @@ v2_me.openapi = _operation(
 
 
 @apikeys_bp.route(f"{PREFIX}/tokens", methods=["GET"])
-@bearer_required()
+@bearer_required(MANAGE_TOKENS)
 def v2_tokens():
     """List the account's tokens."""
     query = ApiToken.query.filter(ApiToken.user_id == g.api_user.id)
@@ -261,11 +275,13 @@ v2_tokens.openapi = _operation(
                 },
             },
         ),
+        "403": "Its account is not active (account_inactive), or it lacks the "
+        "scope tokens:manage (insufficient_scope)",
         "304": "The page has not changed since the ETag in If-None-Match",
         "400": "An unknown state, a limit out of range or a cursor this list did "
         "not give",
     },
-    description="Newest first. Any token of the account lists them.",
+    description="Newest first. It takes the scope tokens:manage.",
     parameters=[
         {
             "name": "state",
@@ -375,6 +391,11 @@ v2_create_token.openapi = _operation(
 
 
 def _token_of_mine(token_id: int):
+    """The token of that id: the caller itself, or another of its account
+    when it may manage them. The scope is asked for before looking, so an
+    answer never says which ids exist."""
+    if token_id != g.api_token.id:
+        require_scope(MANAGE_TOKENS)
     found = ApiToken.query.filter(
         and_(ApiToken.id == token_id, ApiToken.user_id == g.api_user.id)
     ).first()
@@ -394,6 +415,7 @@ v2_token.openapi = _operation(
     "Get one of the account's tokens",
     {
         "200": ("The token", TokenV2),
+        **_MANAGED,
         "304": "It has not changed since the ETag in If-None-Match",
         "404": "No token of this account has that id",
     },
@@ -417,9 +439,10 @@ v2_revoke_token.openapi = _operation(
     "Revoke one of the account's tokens",
     {
         "204": "Revoked, now or before",
+        **_MANAGED,
         "404": "No token of this account has that id",
     },
     description="The token that makes the call may revoke itself: logging "
-    "out, for a machine.",
+    "out, for a machine. Another one takes the scope tokens:manage.",
     parameters=[_TOKEN_ID],
 )

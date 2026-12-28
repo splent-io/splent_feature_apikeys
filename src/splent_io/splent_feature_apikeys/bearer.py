@@ -26,6 +26,7 @@ or is guarded whole by ``bearer_required``::
 
 from functools import wraps
 
+from flask import g
 from splent_framework.api import Problem
 from splent_framework.managers.csrf_manager import exempt
 
@@ -36,6 +37,7 @@ from splent_io.splent_feature_apikeys.decorators import (
     CODE_TOKEN_REVOKED,
     Refusal,
     check_token,
+    scope_refusal,
 )
 
 #: The realm every challenge of the API names.
@@ -91,6 +93,13 @@ def authenticate(scope: str | None = None, *, public: bool = False):
     if refusal is not None:
         raise problem_of(refusal, scope)
     return api_token
+
+
+def require_scope(scope: str) -> None:
+    """Ask the token already admitted for one more ``scope``: the Problem
+    ``authenticate`` would answer, for a view where only some calls need it."""
+    if not g.api_token.has_scope(scope):
+        raise problem_of(scope_refusal(), scope)
 
 
 def bearer_required(scope: str | None = None, *, public: bool = False):

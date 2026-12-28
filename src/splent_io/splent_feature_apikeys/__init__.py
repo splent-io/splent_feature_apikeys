@@ -89,6 +89,15 @@ def _register_builtin_scopes():
     register_api_scope(
         "write_spl", _l("Publish product lines and their releases"), writes=True
     )
+    # API v2 lists and revokes the account's other tokens with it. Only for
+    # who asks: a script that reads has no use for it, and one that leaks
+    # would switch the others off.
+    register_api_scope(
+        "tokens:manage",
+        _l("See and revoke your other tokens"),
+        order=200,
+        default=False,
+    )
 
 
 def _exempt_token_api_from_csrf(app):

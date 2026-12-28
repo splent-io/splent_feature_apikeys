@@ -41,6 +41,10 @@ msgstr "Leer líneas de producto desde la línea de comandos"
 msgid "Publish product lines and their releases"
 msgstr "Publicar líneas de producto y sus versiones"
 
+#: src/splent_io/splent_feature_apikeys/__init__.py:97
+msgid "See and revoke your other tokens"
+msgstr "Ver y revocar tus otros tokens"
+
 #: src/splent_io/splent_feature_apikeys/decorators.py:102
 msgid "Invalid API token"
 msgstr "Token de API no válido"
