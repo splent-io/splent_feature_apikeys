@@ -158,7 +158,7 @@ def _public_call(budget: int) -> Refusal | None:
 
     public_throttle.max_attempts = budget
     key = bucket_key("public", request.remote_addr or "unknown")
-    retry_after = public_throttle.retry_after(key)
+    retry_after = public_throttle.take(key)
     if retry_after:
         return Refusal(
             429,
@@ -171,7 +171,6 @@ def _public_call(budget: int) -> Refusal | None:
             ),
             retry_after,
         )
-    public_throttle.record_failure(key)
     g.api_token = None
     g.api_user = None
     return None

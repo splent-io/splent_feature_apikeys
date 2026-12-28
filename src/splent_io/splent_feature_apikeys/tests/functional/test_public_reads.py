@@ -21,8 +21,10 @@ def _public_view():
     return {"user": getattr(g.api_user, "email", None)}
 
 
-def _call(test_app, headers=None):
-    with test_app.test_request_context("/api/v1/public", headers=headers or {}):
+def _call(test_app, headers=None, address="127.0.0.1"):
+    with test_app.test_request_context(
+        "/api/v1/public", headers=headers or {}, environ_base={"REMOTE_ADDR": address}
+    ):
         answer = _public_view()
     if isinstance(answer, tuple):
         response, status = answer
@@ -76,3 +78,16 @@ def test_a_route_that_is_not_public_asks_for_a_token(test_app):
         response, status = private()
 
     assert (status, response.get_json()["code"]) == (401, "unauthenticated")
+
+
+def test_calls_at_once_do_not_pass_the_budget(test_app, monkeypatch):
+    """Every call saw room before any of them counted."""
+    from splent_framework.ratelimit import SharedThrottle
+
+    monkeypatch.setitem(test_app.config, "APIKEYS_PUBLIC_READS_PER_MINUTE", 2)
+    monkeypatch.setattr(SharedThrottle, "retry_after", lambda *a, **kw: 0)
+
+    # An address of its own: the calls of the other tests are still counted.
+    answers = [_call(test_app, address="10.0.0.9")[0] for _ in range(4)]
+
+    assert answers == [200, 200, 429, 429]
