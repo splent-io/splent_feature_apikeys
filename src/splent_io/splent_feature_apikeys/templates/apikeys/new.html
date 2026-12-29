@@ -6,15 +6,7 @@
 
     <h1 class="h2 mb-3"><b>{{ _('New') }}</b> {{ _('API token') }}</h1>
 
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            <div class="mb-3">
-                {% for category, message in messages %}
-                    <div class="alert alert-{{ category }}">{{ message }}</div>
-                {% endfor %}
-            </div>
-        {% endif %}
-    {% endwith %}
+    {{ flashes() }}
 
     <div class="row">
         <div class="col-md-6 col-lg-6 col-xs-12">
