@@ -40,6 +40,19 @@ class ApiTokenRepository(BaseRepository):
             .all()
         )
 
+    def in_state(self, user_id: int, state: str, now: datetime):
+        """The query of the account's tokens that are active, expired or
+        revoked at ``now``, or of all of them for an empty ``state``."""
+        query = ApiToken.query.filter(ApiToken.user_id == user_id)
+        alive = or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > _stored(now))
+        if state == "active":
+            return query.filter(ApiToken.revoked_at.is_(None), alive)
+        if state == "expired":
+            return query.filter(ApiToken.revoked_at.is_(None), ~alive)
+        if state == "revoked":
+            return query.filter(ApiToken.revoked_at.isnot(None))
+        return query
+
     def get_for_user(self, token_id: int, user_id: int) -> ApiToken | None:
         return ApiToken.query.filter_by(id=token_id, user_id=user_id).first()
 

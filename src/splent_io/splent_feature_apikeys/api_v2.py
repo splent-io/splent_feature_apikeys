@@ -30,7 +30,7 @@ from splent_framework.api import (
     read_limit,
 )
 from splent_framework.managers.csrf_manager import exempt
-from sqlalchemy import and_, or_
+from splent_framework.services.service_locator import service_proxy
 
 from splent_io.splent_feature_apikeys import apikeys_bp
 from splent_io.splent_feature_apikeys.bearer import (
@@ -38,7 +38,7 @@ from splent_io.splent_feature_apikeys.bearer import (
     challenge,
     require_scope,
 )
-from splent_io.splent_feature_apikeys.models import ApiToken, as_utc, utcnow
+from splent_io.splent_feature_apikeys.models import ApiToken, as_utc
 from splent_io.splent_feature_apikeys.resources import (
     private_ids,
     public_restriction,
@@ -48,6 +48,8 @@ from splent_io.splent_feature_apikeys.routes import (
     exchange_credentials,
     keep_out_of_caches,
 )
+
+api_token_service = service_proxy("ApiTokenService")
 
 PREFIX = "/api/v2"
 TOKENS_TAG = ["Tokens"]
@@ -237,21 +239,12 @@ v2_me.openapi = _operation(
 @bearer_required(MANAGE_TOKENS)
 def v2_tokens():
     """List the account's tokens."""
-    query = ApiToken.query.filter(ApiToken.user_id == g.api_user.id)
     state = (request.args.get("state") or "").strip()
-    now = as_utc(utcnow()).replace(tzinfo=None)
-    alive = or_(ApiToken.expires_at.is_(None), ApiToken.expires_at > now)
-    if state == "active":
-        query = query.filter(ApiToken.revoked_at.is_(None), alive)
-    elif state == "expired":
-        query = query.filter(ApiToken.revoked_at.is_(None), ~alive)
-    elif state == "revoked":
-        query = query.filter(ApiToken.revoked_at.isnot(None))
-    elif state:
+    if state and state not in STATES:
         message = "One of: " + ", ".join(STATES)
         raise Problem(400, "invalid_parameter", message, errors={"state": message})
     page = paginate(
-        query,
+        api_token_service.in_state(g.api_user, state),
         [(ApiToken.created_at, "desc"), (ApiToken.id, "desc")],
         read_limit(),
         request.args.get("cursor"),
@@ -396,9 +389,7 @@ def _token_of_mine(token_id: int):
     answer never says which ids exist."""
     if token_id != g.api_token.id:
         require_scope(MANAGE_TOKENS)
-    found = ApiToken.query.filter(
-        and_(ApiToken.id == token_id, ApiToken.user_id == g.api_user.id)
-    ).first()
+    found = api_token_service.get_for_user(token_id, g.api_user)
     if found is None:
         raise Problem(404, "not_found", "No token of this account has that id.")
     return found
@@ -427,11 +418,9 @@ v2_token.openapi = _operation(
 @bearer_required()
 def v2_revoke_token(token_id):
     """Revoke one of the account's tokens."""
-    from splent_framework.services.service_locator import service_proxy
-
     api_token = _token_of_mine(token_id)
     if not api_token.is_revoked:
-        service_proxy("ApiTokenService").revoke(api_token.id, g.api_user)
+        api_token_service.revoke(api_token.id, g.api_user)
     return "", 204
 
 

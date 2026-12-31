@@ -544,6 +544,15 @@ class ApiTokenService(BaseService):
     def list_for_user(self, user) -> list[ApiToken]:
         return self.repository.list_for_user(user.id)
 
+    def get_for_user(self, token_id: int, user) -> ApiToken | None:
+        """One of the user's own tokens. None if it is not theirs."""
+        return self.repository.get_for_user(token_id, user.id)
+
+    def in_state(self, user, state: str):
+        """The query of the user's tokens now "active", "expired" or
+        "revoked", or of all of them for ""."""
+        return self.repository.in_state(user.id, state, utcnow())
+
     def revoke(self, token_id, user, reason: str = REVOKED_BY_OWNER) -> bool:
         """Revoke one of the user's own tokens. False if it is not theirs."""
         try:

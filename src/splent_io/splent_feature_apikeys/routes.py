@@ -6,7 +6,6 @@ product authenticates with the resulting Bearer token.
 """
 
 from flask import (
-    abort,
     current_app,
     flash,
     g,
@@ -20,8 +19,6 @@ from flask_babel import gettext as _
 from flask_login import current_user, login_required
 
 from splent_io.splent_feature_auth.decorators import confirm_email_first
-from splent_io.splent_feature_auth.models import User
-from splent_io.splent_feature_auth.repositories import UserRepository
 from splent_io.splent_feature_auth.tokens import keep_token_private
 from splent_io.splent_feature_apikeys import apikeys_bp
 from splent_io.splent_feature_apikeys.decorators import (
@@ -54,6 +51,7 @@ from splent_io.splent_feature_apikeys.services import (
     PRODUCT_DEFAULT,
     EmailUnconfirmed,
     TooManyTokens,
+    authentication_service,
     default_ttl_days,
     identity_missing,
     max_ttl_days,
@@ -574,7 +572,7 @@ def _account_by_email(email: str):
     """The account the address belongs to, compared as auth's login
     compares it, or None."""
     email = (email or "").strip()
-    return UserRepository().find_by_email(email) if email else None
+    return authentication_service.find_by_email(email) if email else None
 
 
 @apikeys_bp.route("/admin/tokens", methods=["GET"])
@@ -596,9 +594,7 @@ def admin_tokens():
 @apikeys_bp.route("/admin/tokens/<int:user_id>/revoke-all", methods=["POST"])
 @role_required(*ADMIN_ROLES)
 def admin_revoke_all(user_id):
-    account = User.query.get(user_id)
-    if account is None:
-        abort(404)
+    account = authentication_service.get_or_404(user_id)
     form = RevokeAllTokensForm()
     if not form.validate_on_submit():
         flash(_("The request could not be verified. Try again."), "danger")
